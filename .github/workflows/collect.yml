@@ -117,7 +117,7 @@ jobs:
           set -euo pipefail
           args=()
           if [ "$EVENT" = "push" ]; then
-            # [임시] 검증 실행: 최근 7일만 조회합니다.
+            # [임시] 검증 실행: 최근 7일만 조회합니다. (2차)
             args+=(--daily --since "$(date -d '7 days ago' +%F)")
           elif [ "$EVENT" = "schedule" ]; then
             if [ "$SCHEDULE" = "13 20 1 * *" ]; then args+=(--reconcile); else args+=(--daily); fi
