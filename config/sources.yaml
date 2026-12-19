@@ -277,7 +277,8 @@ sources:
         credential_env_var: DATA_GO_KR_API_KEY
         endpoint: "https://apis.data.go.kr/1741000/prism_v3/getResearchList_v3"
         detail_endpoint: "https://apis.data.go.kr/1741000/prism_v3/getResearchDetail_v3"
-        verification_status: PENDING_VERIFICATION
+        # 경로는 공식 페이지(서비스 URL prism_v3)와 실호출 응답으로 확인. 응답 필드는 미확인(notes 참고).
+        verification_status: VERIFIED
         verified_source: "https://www.data.go.kr/data/15080254/openapi.do"
         verified_at: "2026-12-19"
         verified_method: web_search
