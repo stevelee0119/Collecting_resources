@@ -11,11 +11,6 @@ on:
   schedule:
     - cron: "17 22 * * *"   # 07:17 KST (UTC 22:17 전날)
     - cron: "13 20 1 * *"   # 매월 2일 05:13 KST (UTC 1일 20:13)
-  # [임시] 브랜치 검증용. main 병합 전에 이 워크플로를 실제로 돌려 보기 위한 트리거이며
-  # 검증이 끝나면 제거합니다.
-  push:
-    branches: ["fix/stage0-failure-visibility"]
-    paths: [".github/workflows/collect.yml"]
   workflow_dispatch:
     inputs:
       mode:
@@ -116,10 +111,7 @@ jobs:
         run: |
           set -euo pipefail
           args=()
-          if [ "$EVENT" = "push" ]; then
-            # [임시] 검증 실행: 최근 7일만 조회합니다. (2차)
-            args+=(--daily --since "$(date -d '7 days ago' +%F)")
-          elif [ "$EVENT" = "schedule" ]; then
+          if [ "$EVENT" = "schedule" ]; then
             if [ "$SCHEDULE" = "13 20 1 * *" ]; then args+=(--reconcile); else args+=(--daily); fi
           else
             case "$IN_MODE" in
