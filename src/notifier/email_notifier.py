@@ -57,7 +57,7 @@ class EmailNotifier(Notifier):
         self.card_priorities = {
             PriorityLevel(p) for p in app.get("notification.card_priorities", ["P1", "P2"])
         }
-        self.send_when_empty = bool(app.get("notification.send_when_empty", False))
+        self.send_when_empty = bool(app.get("notification.send_when_empty", True))
         self.attach_excel = bool(app.get("notification.attach_excel", True))
 
         # 주소는 설정 또는 환경변수 어느 쪽에서든 읽습니다.
@@ -86,8 +86,15 @@ class EmailNotifier(Notifier):
         text_body = render_text_fallback(report, cards)
 
         message = EmailMessage()
+        # 고장은 제목에서 바로 보여야 합니다 (본문을 열지 않아도 구분되도록).
+        if report.status == "FAILED":
+            flag = "[수집 실패] "
+        elif report.broken_sources:
+            flag = f"[소스 {len(report.broken_sources)}개 실패] "
+        else:
+            flag = ""
         message["Subject"] = (
-            f"{self.subject_prefix} {collected_on.isoformat()} "
+            f"{self.subject_prefix} {flag}{collected_on.isoformat()} "
             f"신규 {report.new_count}건 (P1·P2 {len(cards)}건)"
         )
         message["From"] = self.sender
@@ -107,7 +114,9 @@ class EmailNotifier(Notifier):
             logger.info("알림이 설정에서 비활성화되어 있습니다.")
             return False
 
-        if not resources and not self.send_when_empty and not report.failed_sources:
+        # 무발송 모드라도 고장은 알립니다. 설정 대기 소스만 있는 경우는 고장이 아닙니다.
+        has_problem = bool(report.broken_sources or report.degraded_sources)
+        if not resources and not self.send_when_empty and not has_problem:
             logger.info("신규 자료가 없어 브리핑을 발송하지 않습니다(무발송 모드).")
             return False
 

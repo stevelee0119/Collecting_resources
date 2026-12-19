@@ -1,0 +1,206 @@
+"""수집 실패 가시성 테스트.
+
+"신규 자료 없음"과 "수집 고장"이 구분되어야 합니다. Connector 는 질의 단위 실패를
+삼키고 다음 질의로 넘어가므로, 삼킨 실패가 소스·실행 상태와 알림까지 전달되는지 확인합니다.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterator, Sequence
+from datetime import date, datetime, timedelta
+
+import pytest
+
+from src.connectors import CONNECTOR_REGISTRY
+from src.connectors.crossref import CrossrefConnector
+from src.discovery import Pipeline
+from src.models import Query, RawItem, RunReport, RunType, SourceRunReport
+from src.notifier.email_notifier import EmailNotifier
+from src.notifier.templates import render_email
+
+from .test_pipeline import StubConnector, stub_source
+
+
+class FlakyConnector(StubConnector):
+    """질의 실패를 삼키는 실제 Connector 의 동작을 흉내 냅니다."""
+
+    connector_id = "flaky"
+    fail_queries = 0
+    items: list[dict] = []
+
+    def discover(self, since: date, until: date, queries: Sequence[Query]) -> Iterator[RawItem]:
+        for _ in range(self.fail_queries):
+            self.note_query_failed("ConnectError: 네트워크에 연결할 수 없습니다")
+        yield from super().discover(since, until, queries)
+
+
+@pytest.fixture
+def flaky(settings, monkeypatch):
+    monkeypatch.setitem(CONNECTOR_REGISTRY, "flaky", FlakyConnector)
+    settings.sources.sources = [stub_source(source_id="flaky", connector="flaky")]
+    FlakyConnector.fail_queries = 0
+    FlakyConnector.items = []
+    return settings
+
+
+def _run(settings, repo, **kwargs) -> RunReport:
+    with Pipeline(settings, repo) as pipeline:
+        return pipeline.run(
+            RunType.BACKFILL, since=date(2026, 1, 1), until=date(2026, 12, 31),
+            dry_run=True, **kwargs,
+        )
+
+
+def _status(repo, run_id: str) -> str:
+    row = repo._conn.execute("SELECT status FROM runs WHERE run_id = ?", (run_id,)).fetchone()
+    return row["status"]
+
+
+ITEM = {"id": "flaky:1", "title": "Military court evidence study", "abstract": "군사법원 증거능력"}
+
+
+def test_all_queries_failing_marks_source_and_run_failed(flaky, repo):
+    FlakyConnector.fail_queries = 3
+    report = _run(flaky, repo)
+
+    assert [s.source_id for s in report.broken_sources] == ["flaky"]
+    assert "질의 3건" in report.broken_sources[0].error_message
+    assert report.status == "FAILED"
+    assert _status(repo, report.run_id) == "FAILED"
+    errors = repo._conn.execute("SELECT COUNT(*) AS n FROM errors").fetchone()["n"]
+    assert errors == 1
+
+
+def test_no_results_without_failures_is_success(flaky, repo):
+    report = _run(flaky, repo)
+    assert report.status == "SUCCEEDED"
+    assert not report.failed_sources
+
+
+def test_partial_query_failure_is_reported_but_keeps_results(flaky, repo):
+    FlakyConnector.fail_queries = 2
+    FlakyConnector.items = [ITEM]
+    report = _run(flaky, repo)
+
+    assert report.new_count == 1
+    assert not report.broken_sources
+    assert [s.source_id for s in report.degraded_sources] == ["flaky"]
+    assert report.status == "PARTIAL"
+
+
+def test_real_connector_records_swallowed_failure(flaky, repo, monkeypatch):
+    """실제 Crossref Connector 가 HTTP 실패를 삼키면서도 기록을 남기는지 확인합니다."""
+    flaky.sources.sources = [
+        stub_source(source_id="crossref", connector="crossref", query_language="en")
+    ]
+
+    def boom(self, url, **kwargs):
+        raise ConnectionError("차단됨")
+
+    from src.http_client import PoliteClient
+
+    monkeypatch.setattr(PoliteClient, "get_json", boom)
+    monkeypatch.setitem(CONNECTOR_REGISTRY, "crossref", CrossrefConnector)
+    report = _run(flaky, repo)
+
+    assert report.status == "FAILED"
+    assert report.broken_sources[0].error_code == "DISCOVERY_FAILED"
+
+
+def test_unconfigured_sources_are_not_failures():
+    report = RunReport(run_type=RunType.DAILY_INCREMENTAL, started_at=datetime.now())
+    report.sources.append(SourceRunReport(source_id="nkis", error_code="CREDENTIAL_MISSING"))
+    report.sources.append(SourceRunReport(source_id="doaj"))
+
+    assert not report.broken_sources
+    assert len(report.unconfigured_sources) == 1
+    assert report.status == "PARTIAL"
+
+
+def test_failed_run_does_not_advance_incremental_baseline(flaky, repo):
+    """전부 실패한 실행을 기준점으로 삼으면 그 기간이 다음 조회에서 빠집니다."""
+    FlakyConnector.fail_queries = 1
+    _run(flaky, repo)
+    assert repo.last_successful_run() is None
+    assert repo.has_any_run() is False
+
+    FlakyConnector.fail_queries = 0
+    _run(flaky, repo)
+    assert repo.last_successful_run() is not None
+    assert repo.has_any_run() is True
+
+
+def test_stale_running_run_is_closed_on_next_start(flaky, repo):
+    old = RunReport(
+        run_type=RunType.DAILY_INCREMENTAL,
+        started_at=datetime.now() - timedelta(days=1),
+    )
+    repo.start_run(old)  # 종료 기록 없이 남은 실행 (PC 종료 등)
+
+    _run(flaky, repo)
+    assert _status(repo, old.run_id) == "ABORTED"
+
+
+def test_crash_marks_run_failed(flaky, repo, monkeypatch):
+    def crash(self, *args, **kwargs):
+        raise RuntimeError("예상하지 못한 오류")
+
+    monkeypatch.setattr(Pipeline, "_run_source", crash)
+    with pytest.raises(RuntimeError):
+        _run(flaky, repo)
+    row = repo._conn.execute("SELECT status, finished_at FROM runs").fetchone()
+    assert row["status"] == "FAILED"
+    assert row["finished_at"]
+
+
+# ---------------------------------------------------------------------------
+# 알림
+# ---------------------------------------------------------------------------
+
+def _failed_report() -> RunReport:
+    report = RunReport(
+        run_type=RunType.DAILY_INCREMENTAL, started_at=datetime.now(),
+        since=date(2026, 12, 16), until=date(2026, 12, 19),
+    )
+    report.sources.append(
+        SourceRunReport(
+            source_id="crossref", source_name="Crossref",
+            error_code="DISCOVERY_FAILED", error_message="질의 12건이 실패했고 받은 자료가 없습니다",
+        )
+    )
+    return report
+
+
+def _notifier(app_config) -> EmailNotifier:
+    app_config.raw["notification"]["enabled"] = True
+    app_config.raw["notification"]["send_when_empty"] = False
+    notifier = EmailNotifier(app_config)
+    notifier.sender = "a@example.org"
+    notifier.receiver = "b@example.org"
+    notifier.attach_excel = False
+    return notifier
+
+
+def test_failure_is_flagged_in_subject_and_body(app_config):
+    report = _failed_report()
+    message = _notifier(app_config).build_message(report, [], collected_on=date(2026, 12, 19))
+
+    assert "[수집 실패]" in message["Subject"]
+    html = render_email(report, card_resources=[], listed_resources=[], collected_on=date(2026, 12, 19))
+    assert "수집에 실패했습니다" in html
+    assert "수집 실패 소스 (1건)" in html
+
+
+def test_failure_is_sent_even_in_silent_mode(app_config, monkeypatch):
+    notifier = _notifier(app_config)
+    sent: list = []
+    monkeypatch.setattr(notifier, "_send_smtp", lambda message: sent.append(message) or True)
+
+    assert notifier.send(_failed_report(), []) is True
+    assert len(sent) == 1
+
+
+def test_unconfigured_only_stays_silent_in_silent_mode(app_config):
+    report = RunReport(run_type=RunType.DAILY_INCREMENTAL, started_at=datetime.now())
+    report.sources.append(SourceRunReport(source_id="nkis", error_code="CREDENTIAL_MISSING"))
+    assert _notifier(app_config).send(report, []) is False

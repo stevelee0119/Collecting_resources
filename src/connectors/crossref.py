@@ -64,6 +64,7 @@ class CrossrefConnector(SourceConnector):
             try:
                 data = self.ctx.client.get_json(method.endpoint, params=params)
             except Exception as exc:
+                self.note_query_failed(exc)
                 logger.warning(
                     "[crossref] 질의 실패: %s (질의: %.40s)",
                     describe_http_error(exc), query.query_string,

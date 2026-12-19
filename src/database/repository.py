@@ -10,7 +10,7 @@ import json
 import logging
 import sqlite3
 from collections.abc import Iterable, Sequence
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -167,7 +167,9 @@ class Repository:
 
     def last_successful_run(self, run_type: str | None = None) -> datetime | None:
         """마지막으로 완료된 실행 시각 — 증분 수집 기준점."""
-        sql = "SELECT started_at FROM runs WHERE finished_at IS NOT NULL"
+        # FAILED(전 소스 실패)·ABORTED(비정상 종료) 실행을 기준점으로 삼으면
+        # 그 사이 기간이 다음 조회 범위에서 빠집니다.
+        sql = "SELECT started_at FROM runs WHERE status IN ('SUCCEEDED', 'PARTIAL')"
         params: list[Any] = []
         if run_type:
             sql += " AND run_type = ?"
@@ -177,8 +179,22 @@ class Repository:
         return _parse_datetime(row["started_at"]) if row else None
 
     def has_any_run(self) -> bool:
-        row = self._conn.execute("SELECT 1 FROM runs LIMIT 1").fetchone()
+        """수집이 한 번이라도 끝까지 수행됐는지 — 아니면 초기 백필 범위를 씁니다."""
+        row = self._conn.execute(
+            "SELECT 1 FROM runs WHERE status IN ('SUCCEEDED', 'PARTIAL') LIMIT 1"
+        ).fetchone()
         return row is not None
+
+    def close_stale_runs(self, *, older_than_hours: int = 6) -> int:
+        """종료 기록 없이 RUNNING 으로 남은 실행(PC 종료·강제 종료)을 ABORTED 로 정리합니다."""
+        cutoff = _iso(datetime.now() - timedelta(hours=older_than_hours))
+        with self._conn:
+            cursor = self._conn.execute(
+                """UPDATE runs SET status = 'ABORTED', finished_at = ?
+                   WHERE status = 'RUNNING' AND started_at < ?""",
+                (_iso(datetime.now()), cutoff),
+            )
+        return cursor.rowcount
 
     # ------------------------------------------------------------------
     # 중복 판별 (§11.1)
@@ -519,6 +535,8 @@ class Repository:
     # 실행 이력
     # ------------------------------------------------------------------
     def start_run(self, report: RunReport) -> None:
+        if stale := self.close_stale_runs():
+            logger.warning("종료 기록 없이 남아 있던 이전 실행 %d건을 ABORTED 로 정리했습니다.", stale)
         with self._conn:
             self._conn.execute(
                 """INSERT INTO runs (run_id, run_type, started_at, since_date, until_date,

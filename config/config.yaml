@@ -100,8 +100,10 @@ notification:
   channel: "email"
   # 본문 카드로 표시할 우선순위
   card_priorities: ["P1", "P2"]
-  # 신규 자료가 없을 때 메일을 보낼지 여부
-  send_when_empty: false
+  # 신규 자료가 없는 날에도 "0건" 메일을 보냅니다. 메일이 오지 않는 날은
+  # 프로그램이 실행되지 않은 날이므로, 침묵과 고장을 구분할 수 있습니다.
+  # (false 로 두어도 수집 실패가 있으면 발송합니다.)
+  send_when_empty: true
   attach_excel: true
   email:
     # transport: smtp | gmail_api  (PRD 15.4 — 가능하면 gmail_api 권장)

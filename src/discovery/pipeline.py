@@ -161,26 +161,38 @@ class Pipeline:
         )
         self._warn_missing_required_terms()
 
-        sources = self._sources_for(run_type, only_sources)
-        self._prepare_resolvers(sources)
+        try:
+            sources = self._sources_for(run_type, only_sources)
+            self._prepare_resolvers(sources)
 
-        for source in sources:
-            source_report = self._run_source(source, window[0], window[1], report, dry_run=dry_run)
-            report.sources.append(source_report)
+            for source in sources:
+                source_report = self._run_source(
+                    source, window[0], window[1], report, dry_run=dry_run
+                )
+                report.sources.append(source_report)
 
-        report.finished_at = datetime.now()
+            report.finished_at = datetime.now()
 
-        if not dry_run:
-            self._persist_outputs(report)
+            if not dry_run:
+                self._persist_outputs(report)
+        except BaseException:
+            # 중단·예외로 끝난 실행이 RUNNING 으로 남지 않게 합니다.
+            report.finished_at = datetime.now()
+            self.repo.finish_run(report, "FAILED")
+            logger.exception("=== 수집이 예외로 중단되었습니다 ===")
+            raise
 
-        status = "SUCCEEDED" if not report.failed_sources else "PARTIAL"
+        status = report.status
         self.repo.finish_run(report, status)
 
-        logger.info(
-            "=== 수집 종료: 신규 %d건 / 수정 %d건 / 실패 소스 %d개 (%s) ===",
+        logger.log(
+            logging.ERROR if status == "FAILED" else logging.INFO,
+            "=== 수집 종료: 신규 %d건 / 수정 %d건 / 실패 %d개 · 일부실패 %d개 · 설정대기 %d개 (%s) ===",
             report.new_count,
             report.updated_count,
-            len(report.failed_sources),
+            len(report.broken_sources),
+            len(report.degraded_sources),
+            len(report.unconfigured_sources),
             status,
         )
         return report
@@ -214,6 +226,7 @@ class Pipeline:
         source_since = min(since, until - timedelta(days=max(0, source.lookback_days - 1)))
 
         try:
+            connector.reset_query_stats()
             queries = connector.prepare_queries()
             raw_items = list(connector.discover(source_since, until, queries))
         except ConnectorError as exc:
@@ -221,6 +234,32 @@ class Pipeline:
         except Exception as exc:
             return self._fail_source(
                 result, source, report, ErrorCode.DISCOVERY_FAILED.value, f"탐색 실패: {exc}"
+            )
+
+        # Connector 는 질의 단위 실패를 삼키고 다음 질의로 넘어갑니다. 실패가 있었는데
+        # 받은 자료가 하나도 없다면 "신규 없음"이 아니라 "수집 실패"입니다.
+        if connector.query_failures and not raw_items:
+            code = (
+                ErrorCode.API_RATE_LIMIT.value
+                if "429" in connector.last_query_error
+                else ErrorCode.DISCOVERY_FAILED.value
+            )
+            return self._fail_source(
+                result, source, report, code,
+                f"질의 {connector.query_failures}건이 실패했고 받은 자료가 없습니다 — "
+                f"{connector.last_query_error}",
+            )
+        if connector.query_failures:
+            result.query_failures = connector.query_failures
+            result.warning_message = (
+                f"질의 {connector.query_failures}건 실패(일부 누락 가능) — {connector.last_query_error}"
+            )
+            logger.warning("[%s] %s", source.source_id, result.warning_message)
+            self.repo.log_error(
+                run_id=report.run_id,
+                source_id=source.source_id,
+                error_code=ErrorCode.DISCOVERY_FAILED.value,
+                message=result.warning_message,
             )
 
         result.discovered = len(raw_items)

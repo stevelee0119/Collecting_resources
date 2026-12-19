@@ -112,6 +112,7 @@ class CoreConnector(SourceConnector):
                                 attempt_field, described,
                             )
                         continue
+                    self.note_query_failed(described)
                     logger.warning(
                         "[core] 질의 실패: %s (질의: %.40s)", described, query.query_string
                     )

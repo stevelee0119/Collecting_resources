@@ -71,6 +71,7 @@ class LawOpenApiConnector(SourceConnector):
                     response.raise_for_status()
                     records = _parse_law_xml(response.content)
                 except Exception as exc:
+                    self.note_query_failed(exc)
                     logger.warning(
                         "[%s] 질의 실패 (target=%s): %s (질의: %.40s)",
                         self.config.source_id, target, describe_http_error(exc), query.query_string,
