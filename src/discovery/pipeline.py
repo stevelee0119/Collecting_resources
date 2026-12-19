@@ -183,7 +183,16 @@ class Pipeline:
             raise
 
         status = report.status
-        self.repo.finish_run(report, status)
+        # 증분 수집의 기준점은 "전체 소스를 기본 기간으로 실제 수집한 실행"이어야 합니다.
+        # 탐색만 한 실행(dry-run)이나, 일부 소스만 돌렸거나 오늘까지 다루지 않은
+        # 수동 실행이 기준점이 되면 그 실행이 다루지 않은 소스·기간이 다음 조회에서 빠집니다.
+        if dry_run:
+            recorded = "DRY_RUN"
+        elif only_sources or (until and until < date.today()):
+            recorded = f"{status}:SCOPED"
+        else:
+            recorded = status
+        self.repo.finish_run(report, recorded)
 
         logger.log(
             logging.ERROR if status == "FAILED" else logging.INFO,
@@ -294,6 +303,9 @@ class Pipeline:
                 f"받은 {len(raw_items)}건을 한 건도 해석하지 못했습니다 — 응답 필드명이 설정과 "
                 f"다를 수 있습니다. 응답 필드: {fields}",
             )
+
+        if result.failed and not result.warning_message:
+            result.warning_message = f"자료 {result.failed}건의 처리에 실패했습니다 (로그 참조)."
 
         self.repo.record_source_attempt(source.source_id, success=True)
         logger.info(

@@ -91,6 +91,8 @@ class EmailNotifier(Notifier):
             flag = "[수집 실패] "
         elif report.broken_sources:
             flag = f"[소스 {len(report.broken_sources)}개 실패] "
+        elif report.degraded_sources:
+            flag = "[일부 실패] "
         else:
             flag = ""
         message["Subject"] = (

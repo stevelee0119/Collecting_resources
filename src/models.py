@@ -453,8 +453,8 @@ class RunReport(BaseModel):
 
     @property
     def degraded_sources(self) -> list[SourceRunReport]:
-        """자료는 받았지만 일부 질의가 실패한 소스."""
-        return [s for s in self.sources if s.ok and s.query_failures]
+        """자료는 받았지만 일부 질의가 실패했거나, 일부 자료의 처리에 실패한 소스."""
+        return [s for s in self.sources if s.ok and (s.query_failures or s.failed)]
 
     @property
     def status(self) -> str:
@@ -464,6 +464,9 @@ class RunReport(BaseModel):
         - PARTIAL   : 일부 소스가 실패·설정 대기이거나 일부 질의가 실패
         - SUCCEEDED : 모든 소스가 정상
         """
+        # 실행할 소스가 하나도 없었다면(잘못된 --source 지정 등) 수집한 것이 아닙니다.
+        if not self.sources:
+            return "FAILED"
         attempted = [s for s in self.sources if not s.unconfigured and not s.skipped_reason]
         if attempted and all(s.broken for s in attempted):
             return "FAILED"

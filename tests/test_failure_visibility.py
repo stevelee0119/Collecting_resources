@@ -43,11 +43,10 @@ def flaky(settings, monkeypatch):
     return settings
 
 
-def _run(settings, repo, **kwargs) -> RunReport:
+def _run(settings, repo, *, dry_run: bool = False, **kwargs) -> RunReport:
     with Pipeline(settings, repo) as pipeline:
         return pipeline.run(
-            RunType.BACKFILL, since=date(2026, 1, 1), until=date(2026, 12, 31),
-            dry_run=True, **kwargs,
+            RunType.BACKFILL, since=date(2026, 1, 1), dry_run=dry_run, **kwargs,
         )
 
 
@@ -240,3 +239,31 @@ def test_source_fails_when_no_record_can_be_parsed(settings, repo, monkeypatch):
     message = report.broken_sources[0].error_message
     assert "2건을 한 건도 해석하지 못했습니다" in message
     assert "resrchNm" in message
+
+
+def test_dry_run_and_scoped_runs_do_not_become_the_baseline(flaky, repo):
+    """탐색만 한 실행·일부 소스만 돌린 실행은 증분 기준점이 아닙니다."""
+    report = _run(flaky, repo, dry_run=True)
+    assert _status(repo, report.run_id) == "DRY_RUN"
+    assert repo.has_any_run() is False
+
+    report = _run(flaky, repo, only_sources=["flaky"])
+    assert _status(repo, report.run_id) == "SUCCEEDED:SCOPED"
+    assert repo.last_successful_run() is None
+
+
+def test_run_with_no_sources_is_failed(flaky, repo):
+    report = _run(flaky, repo, only_sources=["does_not_exist"])
+    assert report.status == "FAILED"
+
+
+def test_item_processing_failure_makes_run_partial(flaky, repo, monkeypatch):
+    FlakyConnector.items = [ITEM]
+
+    def boom(self, *args, **kwargs):
+        raise RuntimeError("처리 오류")
+
+    monkeypatch.setattr(Pipeline, "_process_item", boom)
+    report = _run(flaky, repo)
+    assert report.status == "PARTIAL"
+    assert report.degraded_sources[0].warning_message

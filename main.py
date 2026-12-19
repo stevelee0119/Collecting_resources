@@ -88,17 +88,22 @@ def cmd_run(args: argparse.Namespace) -> int:
         elif args.no_notify:
             print("\n--no-notify 지정으로 알림을 발송하지 않았습니다.")
         else:
-            _notify(settings, repo, report)
-        # 작업 스케줄러의 "마지막 실행 결과"로 고장을 확인할 수 있게 합니다.
+            notified = _notify(settings, repo, report)
+            if not notified and report.status != "FAILED":
+                # 수집은 됐지만 브리핑이 전달되지 않았습니다. 실행을 실패로 표시해
+                # (GitHub Actions 의 실패 알림 등으로) 드러나게 합니다.
+                return 2
+        # 작업 스케줄러·Actions 의 실행 결과로 고장을 확인할 수 있게 합니다.
         return 1 if report.status == "FAILED" else 0
     finally:
         repo.close()
 
 
-def _notify(settings, repo, report) -> None:
+def _notify(settings, repo, report) -> bool:
+    """브리핑을 발송합니다. 발송을 시도했다가 실패한 경우에만 False 를 반환합니다."""
     notifier = build_notifier(settings.app)
     if notifier is None:
-        return
+        return True
     try:
         sent = notifier.send(report, report.resources, collected_on=report.started_at.date())
     except NotificationError as exc:
@@ -113,7 +118,7 @@ def _notify(settings, repo, report) -> None:
             status="FAILED",
             detail=str(exc),
         )
-        return
+        return False
 
     if sent:
         repo.log_alert(
@@ -125,6 +130,7 @@ def _notify(settings, repo, report) -> None:
             status="SENT",
         )
         repo.mark_alerted([r.resource_id for r in report.resources])
+    return True
 
 
 def _print_summary(report) -> None:

@@ -49,31 +49,12 @@ jobs:
     name: 수집 실행
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    # 인증정보를 쓰는 실행은 기본 브랜치의 코드로만 합니다.
+    if: github.ref_name == github.event.repository.default_branch
 
     env:
       TZ: Asia/Seoul
       PYTHONUTF8: "1"
-      # --- 공통 ---
-      CONTACT_EMAIL: ${{ secrets.CONTACT_EMAIL }}
-      # --- 국내 학술·정책 ---
-      KCI_API_KEY: ${{ secrets.KCI_API_KEY }}
-      RISS_API_KEY: ${{ secrets.RISS_API_KEY }}
-      NKIS_API_KEY: ${{ secrets.NKIS_API_KEY }}
-      KKNOWLEDGE_API_KEY: ${{ secrets.KKNOWLEDGE_API_KEY }}
-      DATA_GO_KR_API_KEY: ${{ secrets.DATA_GO_KR_API_KEY }}
-      ASSEMBLY_API_KEY: ${{ secrets.ASSEMBLY_API_KEY }}
-      LAW_GO_KR_OC: ${{ secrets.LAW_GO_KR_OC }}
-      # --- 해외 학술 ---
-      OPENALEX_API_KEY: ${{ secrets.OPENALEX_API_KEY }}
-      SEMANTIC_SCHOLAR_API_KEY: ${{ secrets.SEMANTIC_SCHOLAR_API_KEY }}
-      DOAJ_API_KEY: ${{ secrets.DOAJ_API_KEY }}
-      ZENODO_API_KEY: ${{ secrets.ZENODO_API_KEY }}
-      # --- 알림 ---
-      DLRCIS_SENDER_EMAIL: ${{ secrets.DLRCIS_SENDER_EMAIL }}
-      DLRCIS_RECEIVER_EMAIL: ${{ secrets.DLRCIS_RECEIVER_EMAIL }}
-      DLRCIS_SMTP_PASSWORD: ${{ secrets.DLRCIS_SMTP_PASSWORD }}
-      # --- 요약 (선택) ---
-      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
 
     steps:
       - uses: actions/checkout@v4
@@ -135,7 +116,31 @@ jobs:
 
       - name: 수집
         id: run
-        # 시도한 소스가 전부 실패하면 종료 코드 1 → 이 실행이 실패로 표시됩니다.
+        # 종료 코드: 1 = 시도한 소스가 전부 실패, 2 = 수집은 됐지만 브리핑 발송 실패.
+        # 어느 쪽이든 이 실행이 실패로 표시됩니다.
+        # 인증정보는 이 단계에만 주입합니다 (의존성 설치 등 다른 단계에 노출하지 않음).
+        env:
+          # --- 공통 ---
+          CONTACT_EMAIL: ${{ secrets.CONTACT_EMAIL }}
+          # --- 국내 학술·정책 ---
+          KCI_API_KEY: ${{ secrets.KCI_API_KEY }}
+          RISS_API_KEY: ${{ secrets.RISS_API_KEY }}
+          NKIS_API_KEY: ${{ secrets.NKIS_API_KEY }}
+          KKNOWLEDGE_API_KEY: ${{ secrets.KKNOWLEDGE_API_KEY }}
+          DATA_GO_KR_API_KEY: ${{ secrets.DATA_GO_KR_API_KEY }}
+          ASSEMBLY_API_KEY: ${{ secrets.ASSEMBLY_API_KEY }}
+          LAW_GO_KR_OC: ${{ secrets.LAW_GO_KR_OC }}
+          # --- 해외 학술 ---
+          OPENALEX_API_KEY: ${{ secrets.OPENALEX_API_KEY }}
+          SEMANTIC_SCHOLAR_API_KEY: ${{ secrets.SEMANTIC_SCHOLAR_API_KEY }}
+          DOAJ_API_KEY: ${{ secrets.DOAJ_API_KEY }}
+          ZENODO_API_KEY: ${{ secrets.ZENODO_API_KEY }}
+          # --- 알림 ---
+          DLRCIS_SENDER_EMAIL: ${{ secrets.DLRCIS_SENDER_EMAIL }}
+          DLRCIS_RECEIVER_EMAIL: ${{ secrets.DLRCIS_RECEIVER_EMAIL }}
+          DLRCIS_SMTP_PASSWORD: ${{ secrets.DLRCIS_SMTP_PASSWORD }}
+          # --- 요약 (선택) ---
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         run: |
           set -o pipefail
           # shellcheck disable=SC2086

@@ -441,7 +441,7 @@ def test_run_history_is_recorded(stub_registry, repo, server):
         }],
     )
     runs = repo._conn.execute("SELECT * FROM runs WHERE run_id = ?", (report.run_id,)).fetchone()
-    assert runs["status"] == "SUCCEEDED"
+    assert runs["status"].startswith("SUCCEEDED")
     assert runs["dictionary_version"]
 
     items = repo._conn.execute(
