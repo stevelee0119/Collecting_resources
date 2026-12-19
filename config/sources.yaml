@@ -750,7 +750,9 @@ sources:
     mode: [QUERY, OA_RESOLVER]
     query_language: en
     priority: 2
-    enabled: true
+    # 2026-12-19 운영자 결정으로 수집 대상에서 제외했습니다 (API 키를 발급받지 않음).
+    # 다시 쓰려면 CORE_API_KEY 를 .env 에 넣고 true 로 바꾸십시오.
+    enabled: false
     access_methods:
       - type: OPEN_API
         auth_type: API_KEY
