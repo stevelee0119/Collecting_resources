@@ -270,16 +270,16 @@ sources:
     enabled: true
     access_methods:
       # 공공데이터포털 '행정안전부_정책연구 과제정보'(15080254) 기준.
-      # 제공 오퍼레이션: getResearchList_v2 / getResearchDetail_v2 / pnnMetaData_v2
+      # 제공 오퍼레이션: getResearchList_v3 / getResearchDetail_v3 (v2 는 2026-09-01 개편으로 폐기)
       - type: OPEN_API
         auth_type: API_KEY
         credential_required: true
         credential_env_var: DATA_GO_KR_API_KEY
-        endpoint: "https://apis.data.go.kr/1741000/prism_v2/getResearchList_v2"
-        detail_endpoint: "https://apis.data.go.kr/1741000/prism_v2/getResearchDetail_v2"
-        verification_status: VERIFIED
+        endpoint: "https://apis.data.go.kr/1741000/prism_v3/getResearchList_v3"
+        detail_endpoint: "https://apis.data.go.kr/1741000/prism_v3/getResearchDetail_v3"
+        verification_status: PENDING_VERIFICATION
         verified_source: "https://www.data.go.kr/data/15080254/openapi.do"
-        verified_at: "2026-08-22"
+        verified_at: "2026-12-19"
         verified_method: web_search
     credential_guide_required: true
     auth_docs_url: "https://www.data.go.kr/data/15080254/openapi.do"
@@ -292,6 +292,10 @@ sources:
     lookback_days: 3
     notes: >-
       공공데이터포털 인증키는 Encoding/Decoding 두 가지가 발급됩니다.
+      [2026-12-19] 서비스 경로가 prism_v2 → prism_v3 로 바뀌었습니다. v2 는 키 없이 호출해도
+      NO_OPENAPI_SERVICE_ERROR(12, 폐기)이고 v3 는 SERVICE_KEY_IS_NULL(20)로 응답합니다
+      (=경로는 유효). v3 의 요청인자·응답 필드명은 키가 없어 대조하지 못했으므로
+      키 발급 후 `python main.py doctor --probe` 로 확인하십시오.
       응답 필드명은 데이터셋 상세페이지의 '출력결과' 표를 확인해 field_map 을 조정하십시오.
 
   - source_id: law_go_kr
