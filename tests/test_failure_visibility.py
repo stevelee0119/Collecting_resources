@@ -204,3 +204,39 @@ def test_unconfigured_only_stays_silent_in_silent_mode(app_config):
     report = RunReport(run_type=RunType.DAILY_INCREMENTAL, started_at=datetime.now())
     report.sources.append(SourceRunReport(source_id="nkis", error_code="CREDENTIAL_MISSING"))
     assert _notifier(app_config).send(report, []) is False
+
+
+# ---------------------------------------------------------------------------
+# HTTP 200 으로 오는 오류·해석 불가 응답
+# ---------------------------------------------------------------------------
+
+def test_law_api_auth_error_is_not_read_as_empty_result():
+    from src.connectors.law_openapi import LawApiError, _parse_law_xml
+
+    body = (
+        '<?xml version="1.0" encoding="UTF-8"?><Response>'
+        "<result>사용자 정보 검증에 실패하였습니다.</result>"
+        "<msg>OPEN API 호출 시 사용자 검증을 위하여 정확한 서버장비의 IP주소 및 도메인주소를 등록해 주세요.</msg>"
+        "</Response>"
+    ).encode()
+    with pytest.raises(LawApiError, match="검증에 실패"):
+        _parse_law_xml(body)
+
+
+class UnreadableConnector(StubConnector):
+    connector_id = "unreadable"
+
+    def normalize(self, raw):
+        return None
+
+
+def test_source_fails_when_no_record_can_be_parsed(settings, repo, monkeypatch):
+    monkeypatch.setitem(CONNECTOR_REGISTRY, "unreadable", UnreadableConnector)
+    settings.sources.sources = [stub_source(source_id="unreadable", connector="unreadable")]
+    UnreadableConnector.items = [{"id": "x:1", "resrchNm": "제목"}, {"id": "x:2", "resrchNm": "제목"}]
+    report = _run(settings, repo)
+
+    assert report.status == "FAILED"
+    message = report.broken_sources[0].error_message
+    assert "2건을 한 건도 해석하지 못했습니다" in message
+    assert "resrchNm" in message

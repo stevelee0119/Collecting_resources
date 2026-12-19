@@ -141,16 +141,25 @@ class EmailNotifier(Notifier):
                 "SMTP 비밀번호(DLRCIS_SMTP_PASSWORD)가 .env 에 설정되지 않았습니다. "
                 "docs/API_발급_연동_가이드.md 의 Gmail 앱 비밀번호 절차를 참고하세요."
             )
+        # 어느 단계에서 끊겼는지 남깁니다. "Connection unexpectedly closed" 만으로는
+        # 접속 차단·인증 거부·본문 거부를 구분할 수 없습니다.
+        stage = "접속"
         try:
             with smtplib.SMTP(self.smtp_host, self.smtp_port, timeout=30) as server:
                 if self.use_starttls:
+                    stage = "STARTTLS"
                     server.starttls()
+                stage = "로그인"
                 server.login(self.sender, password)
+                stage = "본문 전송"
                 server.send_message(message)
         except smtplib.SMTPAuthenticationError as exc:
             raise NotificationError(f"SMTP 인증 실패: {exc}") from exc
         except (smtplib.SMTPException, OSError) as exc:
-            raise NotificationError(f"SMTP 발송 실패: {exc}") from exc
+            size_kb = len(message.as_bytes()) // 1024
+            raise NotificationError(
+                f"SMTP 발송 실패 ({stage} 단계, 메일 크기 {size_kb}KB): {exc}"
+            ) from exc
 
         logger.info("일일 브리핑을 발송했습니다 (SMTP → %s)", self.receiver)
         return True

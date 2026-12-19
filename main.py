@@ -103,6 +103,7 @@ def _notify(settings, repo, report) -> None:
         sent = notifier.send(report, report.resources, collected_on=report.started_at.date())
     except NotificationError as exc:
         logger.error("브리핑 발송 실패: %s", exc)
+        print(f"\n[알림 실패] 브리핑을 발송하지 못했습니다: {exc}")
         repo.log_alert(
             run_id=report.run_id,
             channel=notifier.channel,

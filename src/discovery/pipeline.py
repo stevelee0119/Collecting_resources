@@ -265,9 +265,12 @@ class Pipeline:
         result.discovered = len(raw_items)
         logger.info("[%s] %d건 탐색", source.source_id, len(raw_items))
 
+        unreadable = 0
         for raw in raw_items:
             try:
                 outcome = self._process_item(connector, raw, report, dry_run=dry_run)
+                if outcome.outcome == "SKIPPED":
+                    unreadable += 1
             except Exception as exc:
                 logger.exception("[%s] 자료 처리 중 오류: %s", source.source_id, exc)
                 self.repo.log_error(
@@ -280,6 +283,17 @@ class Pipeline:
                 continue
 
             self._tally(result, outcome, report)
+
+        # 받은 레코드를 한 건도 해석하지 못했다면 응답 형식이 Connector 의 기대와
+        # 다른 것입니다(API 개편·field_map 불일치). "신규 없음"으로 넘기지 않습니다.
+        if raw_items and unreadable == len(raw_items):
+            payload = raw_items[0].payload
+            fields = ", ".join(sorted(map(str, payload))[:40]) if isinstance(payload, dict) else ""
+            return self._fail_source(
+                result, source, report, ErrorCode.DISCOVERY_FAILED.value,
+                f"받은 {len(raw_items)}건을 한 건도 해석하지 못했습니다 — 응답 필드명이 설정과 "
+                f"다를 수 있습니다. 응답 필드: {fields}",
+            )
 
         self.repo.record_source_attempt(source.source_id, success=True)
         logger.info(

@@ -45,12 +45,13 @@ class OpenAlexConnector(SourceConnector):
                 return
             cursor = "*" if use_cursor else None
             for _ in range(self.MAX_PAGES):
-                # from_updated_date 는 Premium 구독에서만 쓸 수 있는 필터입니다.
-                # 무료 키로 호출하면 결과가 비거나 오류가 납니다. 기본값은
-                # 모든 키가 쓸 수 있는 from_created_date 이고, 구독 중이면
+                # from_created_date / from_updated_date 는 유료 구독(daily sync)
+                # 전용 필터입니다. 무료 키로 호출하면 403 "Plan upgrade required"
+                # 가 납니다(2026-12-19 GitHub Actions 실행으로 확인). 기본값은 모든
+                # 키가 쓸 수 있는 from_publication_date 이고, 구독 중이면
                 # sources.yaml 에서 openalex_date_filter 로 바꾸십시오.
                 date_filter = str(
-                    getattr(self.config, "openalex_date_filter", "") or "from_created_date"
+                    getattr(self.config, "openalex_date_filter", "") or "from_publication_date"
                 )
                 params: dict[str, str | int] = {
                     "search": query.query_string,

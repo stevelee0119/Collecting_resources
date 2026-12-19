@@ -173,8 +173,19 @@ class LawOpenApiConnector(SourceConnector):
 
 # ---------------------------------------------------------------------------
 
+class LawApiError(RuntimeError):
+    """DRF 가 HTTP 200 으로 돌려주는 오류 응답 (OC 미등록·IP 미등록 등)."""
+
+
 def _parse_law_xml(content: bytes) -> list[dict]:
     root = ET.fromstring(content)
+    # 인증 실패는 HTTP 200 + <Response><result>…실패…</result><msg>…</msg></Response>
+    # 로 옵니다. 레코드 0건으로 읽으면 "신규 없음"과 구분되지 않습니다.
+    if root.tag.split("}")[-1] == "Response":
+        result = clean_whitespace(root.findtext("result") or "")
+        message = clean_whitespace(root.findtext("msg") or "")
+        if result or message:
+            raise LawApiError(f"{result} {message}".strip())
     records: list[dict] = []
     for node in root.findall(".//law") + root.findall(".//prec") + root.findall(".//admrul"):
         record = {}
