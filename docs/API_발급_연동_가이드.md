@@ -406,7 +406,7 @@ API 발급·인증 방식은 변경될 수 있습니다. **Connector 를 실제�
 | 3. 사전 발급 필요 여부 | 예 |
 | 4. 공식 발급/신청 페이지 | https://www.data.go.kr/data/15080254/openapi.do |
 | 5. 계정 생성 필요 여부 | 예 (공공데이터포털 회원가입) |
-| 6. 신청 메뉴 경로 | 공공데이터포털 → '행정안전부_정책연구 과제정보'(15080254) → 활용신청. 오퍼레이션: getResearchList_v2 / getResearchDetail_v2 / pnnMetaData_v2 |
+| 6. 신청 메뉴 경로 | 공공데이터포털 → '행정안전부_정책연구 과제정보'(15080254) → 활용신청. 오퍼레이션: getResearchList_v3 / getResearchDetail_v3 (v2 는 2026-09-01 개편으로 폐기) |
 | 7. 서비스 목적 예시 | 중앙·지방정부 정책연구용역 보고서의 정기 수집 |
 | 8. 승인 절차 | 자동승인 또는 기관 검토 (API 별 상이) |
 | 9. 무료/유료 및 쿼터 | 공공데이터포털 기준 무료(트래픽 한도 있음) |
@@ -419,7 +419,7 @@ API 발급·인증 방식은 변경될 수 있습니다. **Connector 를 실제�
 | 16. 공식 문서 최종 확인일 | 2026-08-22 |
 
 **설정된 엔드포인트**
-  - `https://apis.data.go.kr/1741000/prism_v2/getResearchList_v2`
+  - `https://apis.data.go.kr/1741000/prism_v3/getResearchList_v3`
 
 **수집 정책**: `download_policy: allowed` / `robots_policy: respect` / `rate_limit_rps: 0.5`
 

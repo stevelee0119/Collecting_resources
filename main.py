@@ -88,20 +88,27 @@ def cmd_run(args: argparse.Namespace) -> int:
         elif args.no_notify:
             print("\n--no-notify 지정으로 알림을 발송하지 않았습니다.")
         else:
-            _notify(settings, repo, report)
-        return 0
+            notified = _notify(settings, repo, report)
+            if not notified and report.status != "FAILED":
+                # 수집은 됐지만 브리핑이 전달되지 않았습니다. 실행을 실패로 표시해
+                # (GitHub Actions 의 실패 알림 등으로) 드러나게 합니다.
+                return 2
+        # 작업 스케줄러·Actions 의 실행 결과로 고장을 확인할 수 있게 합니다.
+        return 1 if report.status == "FAILED" else 0
     finally:
         repo.close()
 
 
-def _notify(settings, repo, report) -> None:
+def _notify(settings, repo, report) -> bool:
+    """브리핑을 발송합니다. 발송을 시도했다가 실패한 경우에만 False 를 반환합니다."""
     notifier = build_notifier(settings.app)
     if notifier is None:
-        return
+        return True
     try:
         sent = notifier.send(report, report.resources, collected_on=report.started_at.date())
     except NotificationError as exc:
         logger.error("브리핑 발송 실패: %s", exc)
+        print(f"\n[알림 실패] 브리핑을 발송하지 못했습니다: {exc}")
         repo.log_alert(
             run_id=report.run_id,
             channel=notifier.channel,
@@ -111,7 +118,7 @@ def _notify(settings, repo, report) -> None:
             status="FAILED",
             detail=str(exc),
         )
-        return
+        return False
 
     if sent:
         repo.log_alert(
@@ -123,6 +130,7 @@ def _notify(settings, repo, report) -> None:
             status="SENT",
         )
         repo.mark_alerted([r.resource_id for r in report.resources])
+    return True
 
 
 def _print_summary(report) -> None:
@@ -132,13 +140,15 @@ def _print_summary(report) -> None:
     print(f" 조회기간 : {report.since} ~ {report.until}")
     print(f" 신규     : {report.new_count}건")
     print(f" 수정     : {report.updated_count}건")
+    print(f" 상태     : {report.status}")
     print("=" * 62)
     header = f"{'소스':<18}{'탐색':>6}{'신규':>6}{'수정':>6}{'중복':>6}{'저장':>6}{'링크':>6}"
     print(header)
     print("-" * 62)
     for source in report.sources:
         if source.error_code:
-            print(f"{source.source_id:<18}  [건너뜀] {source.error_code}")
+            label = "설정대기" if source.unconfigured else "실패"
+            print(f"{source.source_id:<18}  [{label}] {source.error_code}")
             continue
         if source.skipped_reason:
             print(f"{source.source_id:<18}  [보조소스]")
@@ -150,9 +160,20 @@ def _print_summary(report) -> None:
         )
     print("=" * 62)
 
-    if report.failed_sources:
-        print("\n[건너뛴 소스 상세]")
-        for source in report.failed_sources:
+    if report.status == "FAILED":
+        print("\n[수집 실패] 시도한 모든 소스가 실패했습니다. 신규 0건은 '자료 없음'이 아닙니다.")
+    if report.broken_sources:
+        print("\n[실패한 소스]")
+        for source in report.broken_sources:
+            print(f"  - {source.source_name} ({source.source_id})")
+            print(f"    {source.error_message}")
+    if report.degraded_sources:
+        print("\n[일부 질의가 실패한 소스]")
+        for source in report.degraded_sources:
+            print(f"  - {source.source_name} ({source.source_id}): {source.warning_message}")
+    if report.unconfigured_sources:
+        print("\n[설정 대기 소스]")
+        for source in report.unconfigured_sources:
             print(f"  - {source.source_name} ({source.source_id})")
             print(f"    {source.error_message}")
 

@@ -44,6 +44,7 @@ class KciConnector(SourceConnector):
             except OaiPmhError as exc:
                 logger.warning("[kci] OAI-PMH 수집 실패, Open API 로 전환합니다: %s", exc)
             except Exception as exc:
+                self.note_query_failed(exc)
                 logger.warning("[kci] OAI-PMH 접속 실패, Open API 로 전환합니다: %s", exc)
 
         # OAI-PMH 를 쓸 수 없으면 Open API (인증정보가 없으면 예외로 건너뜀)
@@ -109,6 +110,7 @@ class KciConnector(SourceConnector):
                     response.raise_for_status()
                     records = _parse_kci_xml(response.content)
                 except Exception as exc:
+                    self.note_query_failed(exc)
                     logger.warning(
                         "[kci] Open API 질의 실패 (%d년): %s (질의: %.40s)",
                         year, describe_http_error(exc), query.query_string,

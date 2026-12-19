@@ -108,6 +108,12 @@ class ErrorCode(str, Enum):
     DOWNLOAD_FAILED = "DOWNLOAD_FAILED"
 
 
+#: "고장"이 아니라 "설정 대기"로 취급하는 오류 코드
+UNCONFIGURED_ERROR_CODES = frozenset(
+    {ErrorCode.CREDENTIAL_MISSING.value, ErrorCode.ENDPOINT_NOT_CONFIGURED.value}
+)
+
+
 # ---------------------------------------------------------------------------
 # Source Registry
 # ---------------------------------------------------------------------------
@@ -391,10 +397,23 @@ class SourceRunReport(BaseModel):
     skipped_reason: str = ""
     error_code: str = ""
     error_message: str = ""
+    #: 자료는 일부 받았지만 실패한 질의가 있을 때의 건수와 마지막 오류
+    query_failures: int = 0
+    warning_message: str = ""
 
     @property
     def ok(self) -> bool:
         return not self.error_code
+
+    @property
+    def unconfigured(self) -> bool:
+        """키·엔드포인트가 없어 시도조차 하지 않은 소스 (고장이 아니라 설정 대기)."""
+        return self.error_code in UNCONFIGURED_ERROR_CODES
+
+    @property
+    def broken(self) -> bool:
+        """시도했지만 실패한 소스."""
+        return bool(self.error_code) and not self.unconfigured
 
 
 class RunReport(BaseModel):
@@ -420,4 +439,37 @@ class RunReport(BaseModel):
 
     @property
     def failed_sources(self) -> list[SourceRunReport]:
+        """오류 코드가 있는 모든 소스 (설정 대기 + 실제 실패)."""
         return [s for s in self.sources if s.error_code]
+
+    @property
+    def broken_sources(self) -> list[SourceRunReport]:
+        """시도했지만 실패한 소스 — 사람이 확인해야 하는 고장."""
+        return [s for s in self.sources if s.broken]
+
+    @property
+    def unconfigured_sources(self) -> list[SourceRunReport]:
+        return [s for s in self.sources if s.unconfigured]
+
+    @property
+    def degraded_sources(self) -> list[SourceRunReport]:
+        """자료는 받았지만 일부 질의가 실패했거나, 일부 자료의 처리에 실패한 소스."""
+        return [s for s in self.sources if s.ok and (s.query_failures or s.failed)]
+
+    @property
+    def status(self) -> str:
+        """실행 상태.
+
+        - FAILED    : 시도한 소스가 전부 실패 (네트워크 단절 등) — 결과를 믿을 수 없음
+        - PARTIAL   : 일부 소스가 실패·설정 대기이거나 일부 질의가 실패
+        - SUCCEEDED : 모든 소스가 정상
+        """
+        # 실행할 소스가 하나도 없었다면(잘못된 --source 지정 등) 수집한 것이 아닙니다.
+        if not self.sources:
+            return "FAILED"
+        attempted = [s for s in self.sources if not s.unconfigured and not s.skipped_reason]
+        if attempted and all(s.broken for s in attempted):
+            return "FAILED"
+        if self.failed_sources or self.degraded_sources:
+            return "PARTIAL"
+        return "SUCCEEDED"

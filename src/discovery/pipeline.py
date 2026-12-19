@@ -161,26 +161,47 @@ class Pipeline:
         )
         self._warn_missing_required_terms()
 
-        sources = self._sources_for(run_type, only_sources)
-        self._prepare_resolvers(sources)
+        try:
+            sources = self._sources_for(run_type, only_sources)
+            self._prepare_resolvers(sources)
 
-        for source in sources:
-            source_report = self._run_source(source, window[0], window[1], report, dry_run=dry_run)
-            report.sources.append(source_report)
+            for source in sources:
+                source_report = self._run_source(
+                    source, window[0], window[1], report, dry_run=dry_run
+                )
+                report.sources.append(source_report)
 
-        report.finished_at = datetime.now()
+            report.finished_at = datetime.now()
 
-        if not dry_run:
-            self._persist_outputs(report)
+            if not dry_run:
+                self._persist_outputs(report)
+        except BaseException:
+            # 중단·예외로 끝난 실행이 RUNNING 으로 남지 않게 합니다.
+            report.finished_at = datetime.now()
+            self.repo.finish_run(report, "FAILED")
+            logger.exception("=== 수집이 예외로 중단되었습니다 ===")
+            raise
 
-        status = "SUCCEEDED" if not report.failed_sources else "PARTIAL"
-        self.repo.finish_run(report, status)
+        status = report.status
+        # 증분 수집의 기준점은 "전체 소스를 기본 기간으로 실제 수집한 실행"이어야 합니다.
+        # 탐색만 한 실행(dry-run)이나, 일부 소스만 돌렸거나 오늘까지 다루지 않은
+        # 수동 실행이 기준점이 되면 그 실행이 다루지 않은 소스·기간이 다음 조회에서 빠집니다.
+        if dry_run:
+            recorded = "DRY_RUN"
+        elif only_sources or (until and until < date.today()):
+            recorded = f"{status}:SCOPED"
+        else:
+            recorded = status
+        self.repo.finish_run(report, recorded)
 
-        logger.info(
-            "=== 수집 종료: 신규 %d건 / 수정 %d건 / 실패 소스 %d개 (%s) ===",
+        logger.log(
+            logging.ERROR if status == "FAILED" else logging.INFO,
+            "=== 수집 종료: 신규 %d건 / 수정 %d건 / 실패 %d개 · 일부실패 %d개 · 설정대기 %d개 (%s) ===",
             report.new_count,
             report.updated_count,
-            len(report.failed_sources),
+            len(report.broken_sources),
+            len(report.degraded_sources),
+            len(report.unconfigured_sources),
             status,
         )
         return report
@@ -214,6 +235,7 @@ class Pipeline:
         source_since = min(since, until - timedelta(days=max(0, source.lookback_days - 1)))
 
         try:
+            connector.reset_query_stats()
             queries = connector.prepare_queries()
             raw_items = list(connector.discover(source_since, until, queries))
         except ConnectorError as exc:
@@ -223,12 +245,41 @@ class Pipeline:
                 result, source, report, ErrorCode.DISCOVERY_FAILED.value, f"탐색 실패: {exc}"
             )
 
+        # Connector 는 질의 단위 실패를 삼키고 다음 질의로 넘어갑니다. 실패가 있었는데
+        # 받은 자료가 하나도 없다면 "신규 없음"이 아니라 "수집 실패"입니다.
+        if connector.query_failures and not raw_items:
+            code = (
+                ErrorCode.API_RATE_LIMIT.value
+                if "429" in connector.last_query_error
+                else ErrorCode.DISCOVERY_FAILED.value
+            )
+            return self._fail_source(
+                result, source, report, code,
+                f"질의 {connector.query_failures}건이 실패했고 받은 자료가 없습니다 — "
+                f"{connector.last_query_error}",
+            )
+        if connector.query_failures:
+            result.query_failures = connector.query_failures
+            result.warning_message = (
+                f"질의 {connector.query_failures}건 실패(일부 누락 가능) — {connector.last_query_error}"
+            )
+            logger.warning("[%s] %s", source.source_id, result.warning_message)
+            self.repo.log_error(
+                run_id=report.run_id,
+                source_id=source.source_id,
+                error_code=ErrorCode.DISCOVERY_FAILED.value,
+                message=result.warning_message,
+            )
+
         result.discovered = len(raw_items)
         logger.info("[%s] %d건 탐색", source.source_id, len(raw_items))
 
+        unreadable = 0
         for raw in raw_items:
             try:
                 outcome = self._process_item(connector, raw, report, dry_run=dry_run)
+                if outcome.outcome == "SKIPPED":
+                    unreadable += 1
             except Exception as exc:
                 logger.exception("[%s] 자료 처리 중 오류: %s", source.source_id, exc)
                 self.repo.log_error(
@@ -241,6 +292,20 @@ class Pipeline:
                 continue
 
             self._tally(result, outcome, report)
+
+        # 받은 레코드를 한 건도 해석하지 못했다면 응답 형식이 Connector 의 기대와
+        # 다른 것입니다(API 개편·field_map 불일치). "신규 없음"으로 넘기지 않습니다.
+        if raw_items and unreadable == len(raw_items):
+            payload = raw_items[0].payload
+            fields = ", ".join(sorted(map(str, payload))[:40]) if isinstance(payload, dict) else ""
+            return self._fail_source(
+                result, source, report, ErrorCode.DISCOVERY_FAILED.value,
+                f"받은 {len(raw_items)}건을 한 건도 해석하지 못했습니다 — 응답 필드명이 설정과 "
+                f"다를 수 있습니다. 응답 필드: {fields}",
+            )
+
+        if result.failed and not result.warning_message:
+            result.warning_message = f"자료 {result.failed}건의 처리에 실패했습니다 (로그 참조)."
 
         self.repo.record_source_attempt(source.source_id, success=True)
         logger.info(

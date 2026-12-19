@@ -195,7 +195,7 @@ SOURCE_NOTES: dict[str, dict[str, Any]] = {
         "account_required": "예 (공공데이터포털 회원가입)",
         "menu_path": (
             "공공데이터포털 → '행정안전부_정책연구 과제정보'(15080254) → 활용신청. "
-            "오퍼레이션: getResearchList_v2 / getResearchDetail_v2 / pnnMetaData_v2"
+            "오퍼레이션: getResearchList_v3 / getResearchDetail_v3 (v2 는 2026-09-01 개편으로 폐기)"
         ),
         "approval": "자동승인 또는 기관 검토 (API 별 상이)",
         "pricing": "공공데이터포털 기준 무료(트래픽 한도 있음)",

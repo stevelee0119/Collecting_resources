@@ -50,6 +50,7 @@ class InstitutionFeedConnector(SourceConnector):
             response.raise_for_status()
             feed = feedparser.parse(response.content)
         except Exception as exc:
+            self.note_query_failed(exc)
             logger.warning(
                 "[%s] 피드 수집 실패: %s", self.config.source_id, describe_http_error(exc)
             )

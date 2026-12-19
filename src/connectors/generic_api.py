@@ -121,6 +121,7 @@ class GenericApiConnector(SourceConnector):
             try:
                 records = self._call(method.endpoint, req, params, headers)
             except Exception as exc:
+                self.note_query_failed(exc)
                 logger.warning(
                     "[%s] 질의 실패: %s (질의: %.40s)",
                     self.config.source_id, describe_http_error(exc), query.query_string,

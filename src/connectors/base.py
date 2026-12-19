@@ -99,6 +99,10 @@ class SourceConnector(ABC):
     def __init__(self, config: SourceConfig, ctx: ConnectorContext):
         self.config = config
         self.ctx = ctx
+        #: 이번 탐색에서 실패한 질의 수와 마지막 오류. 파이프라인이 탐색 뒤에 읽어
+        #: "신규 자료 없음"과 "수집 고장"을 구분합니다.
+        self.query_failures: int = 0
+        self.last_query_error: str = ""
 
     # ------------------------------------------------------------------
     # 1) 질의 준비
@@ -238,6 +242,24 @@ class SourceConnector(ABC):
                 )
             return method
         raise EndpointNotConfiguredError(self.config.name, ", ".join(types))
+
+    def reset_query_stats(self) -> None:
+        self.query_failures = 0
+        self.last_query_error = ""
+
+    def note_query_failed(self, exc: BaseException | str) -> None:
+        """질의 1건이 실패했음을 기록합니다.
+
+        Connector 는 한 질의가 실패해도 다음 질의를 계속 시도하므로 예외를 삼킵니다.
+        삼킨 실패를 여기에 남겨야 파이프라인이 소스 실패로 집계할 수 있습니다.
+        """
+        self.query_failures += 1
+        if isinstance(exc, str):
+            self.last_query_error = exc
+        else:
+            from ..http_client import describe_http_error  # noqa: PLC0415
+
+            self.last_query_error = describe_http_error(exc)
 
     def secret_for(self, method: AccessMethod) -> str | None:
         return get_secret(method.credential_env_var)

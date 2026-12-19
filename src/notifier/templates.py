@@ -77,7 +77,7 @@ def render_email(
 def _render_header(report: RunReport, cards: list[Resource], collected_on: date) -> str:
     p1 = sum(1 for r in cards if r.priority_level == PriorityLevel.P1)
     p2 = sum(1 for r in cards if r.priority_level == PriorityLevel.P2)
-    failed = len(report.failed_sources)
+    failed = len(report.broken_sources)
 
     stats = [
         ("신규", report.new_count),
@@ -206,23 +206,53 @@ def _render_listed(resources: list[Resource]) -> str:
 
 
 def _render_errors(report: RunReport) -> str:
-    """수집 실패 소스 경고 섹션 (§15.3)."""
-    failed = report.failed_sources
-    if not failed:
+    """수집 상태 경고 섹션 (§15.3).
+
+    "고장"(시도했지만 실패)과 "설정 대기"(키·주소 미입력)를 구분해 보여 줍니다.
+    둘을 섞으면 매일 같은 설정 대기 목록에 실제 고장이 묻힙니다.
+    """
+    broken = report.broken_sources
+    degraded = report.degraded_sources
+    unconfigured = report.unconfigured_sources
+    if not (broken or degraded or unconfigured):
         return ""
-    items = "".join(
-        f'<li style="margin-bottom:4px;line-height:1.55;"><strong>{_esc(s.source_name or s.source_id)}</strong> '
-        f'<span style="color:#b71c1c;">[{_esc(s.error_code)}]</span><br>'
-        f'<span style="color:#5d4037;font-size:12px;">{_esc(s.error_message[:220])}</span></li>'
-        for s in failed
-    )
-    return f"""<div style="background:#fff8e1;border:1px solid #ffe082;border-radius:8px;
+
+    blocks: list[str] = []
+    if report.status == "FAILED":
+        blocks.append(
+            '<div style="background:#ffebee;border:1px solid #ef9a9a;border-radius:8px;'
+            'padding:14px;margin-bottom:12px;font-size:14px;font-weight:700;color:#b71c1c;">'
+            "⛔ 시도한 모든 소스에서 수집에 실패했습니다. 아래 '신규 0건'은 자료가 없다는 뜻이 "
+            "아니라 수집이 되지 않았다는 뜻입니다. 네트워크·API 상태를 확인하십시오.</div>"
+        )
+    if broken or degraded:
+        items = "".join(
+            f'<li style="margin-bottom:4px;line-height:1.55;"><strong>{_esc(s.source_name or s.source_id)}</strong> '
+            f'<span style="color:#b71c1c;">[{_esc(s.error_code)}]</span><br>'
+            f'<span style="color:#5d4037;font-size:12px;">{_esc(s.error_message[:220])}</span></li>'
+            for s in broken
+        ) + "".join(
+            f'<li style="margin-bottom:4px;line-height:1.55;"><strong>{_esc(s.source_name or s.source_id)}</strong> '
+            f'<span style="color:#e65100;">[일부 실패]</span><br>'
+            f'<span style="color:#5d4037;font-size:12px;">{_esc(s.warning_message[:220])}</span></li>'
+            for s in degraded
+        )
+        blocks.append(f"""<div style="background:#fff8e1;border:1px solid #ffe082;border-radius:8px;
  padding:14px;margin-bottom:12px;">
   <div style="font-size:14px;font-weight:700;color:#e65100;margin-bottom:8px;">
-    ⚠ 수집 실패·건너뛴 소스 ({len(failed)}건)
+    ⚠ 수집 실패 소스 ({len(broken)}건){f" · 일부 실패 ({len(degraded)}건)" if degraded else ""}
   </div>
   <ul style="margin:0;padding-left:18px;font-size:12.5px;color:#4e342e;">{items}</ul>
-</div>"""
+</div>""")
+    if unconfigured:
+        names = ", ".join(
+            f"{_esc(s.source_name or s.source_id)} [{_esc(s.error_code)}]" for s in unconfigured
+        )
+        blocks.append(f"""<div style="background:#f5f5f5;border:1px solid #e0e0e0;border-radius:8px;
+ padding:12px;margin-bottom:12px;font-size:12px;color:#616161;line-height:1.6;">
+  <strong>설정 대기 소스 ({len(unconfigured)}건)</strong> — API 키 또는 주소가 없어 수집하지 않았습니다.<br>{names}
+</div>""")
+    return "".join(blocks)
 
 
 # ---------------------------------------------------------------------------
@@ -282,9 +312,18 @@ def render_text_fallback(report: RunReport, resources: list[Resource]) -> str:
     """HTML 을 표시하지 못하는 클라이언트용 평문 본문."""
     lines = [
         "DL-RCIS 일일 리서치 브리핑",
-        f"신규 {report.new_count}건 / 수정 {report.updated_count}건 / 실패 소스 {len(report.failed_sources)}개",
+        f"신규 {report.new_count}건 / 수정 {report.updated_count}건 / "
+        f"실패 소스 {len(report.broken_sources)}개 / 설정 대기 {len(report.unconfigured_sources)}개",
         "",
     ]
+    if report.status == "FAILED":
+        lines.insert(1, "[수집 실패] 시도한 모든 소스에서 수집에 실패했습니다. 신규 0건은 자료 없음이 아닙니다.")
+    for source in report.broken_sources:
+        lines.append(f"! 실패: {source.source_name or source.source_id} — {source.error_message[:200]}")
+    for source in report.degraded_sources:
+        lines.append(f"! 일부 실패: {source.source_name or source.source_id} — {source.warning_message[:200]}")
+    if report.broken_sources or report.degraded_sources:
+        lines.append("")
     for index, r in enumerate(resources, start=1):
         lines.append(f"{index}. [{r.priority_level.value}] {r.best_title()}")
         lines.append(f"   출처: {r.publisher or r.source_id} · 주제: {r.topic_primary}")

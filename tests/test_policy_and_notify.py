@@ -308,7 +308,8 @@ def test_email_warns_on_unknown_license():
     assert "외부 재배포 금지" in html
 
 
-def test_email_shows_failed_sources():
+def test_email_shows_unconfigured_sources_separately():
+    """키가 없어 건너뛴 소스는 '실패'가 아니라 '설정 대기'로 표시합니다."""
     from src.models import SourceRunReport
 
     report = _report_with([])
@@ -323,7 +324,8 @@ def test_email_shows_failed_sources():
     html = render_email(
         report, card_resources=[], listed_resources=[], collected_on=date(2026, 8, 22)
     )
-    assert "수집 실패" in html
+    assert "설정 대기 소스 (1건)" in html
+    assert "수집 실패 소스" not in html
     assert "CREDENTIAL_MISSING" in html
 
 

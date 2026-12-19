@@ -270,16 +270,17 @@ sources:
     enabled: true
     access_methods:
       # 공공데이터포털 '행정안전부_정책연구 과제정보'(15080254) 기준.
-      # 제공 오퍼레이션: getResearchList_v2 / getResearchDetail_v2 / pnnMetaData_v2
+      # 제공 오퍼레이션: getResearchList_v3 / getResearchDetail_v3 (v2 는 2026-09-01 개편으로 폐기)
       - type: OPEN_API
         auth_type: API_KEY
         credential_required: true
         credential_env_var: DATA_GO_KR_API_KEY
-        endpoint: "https://apis.data.go.kr/1741000/prism_v2/getResearchList_v2"
-        detail_endpoint: "https://apis.data.go.kr/1741000/prism_v2/getResearchDetail_v2"
+        endpoint: "https://apis.data.go.kr/1741000/prism_v3/getResearchList_v3"
+        detail_endpoint: "https://apis.data.go.kr/1741000/prism_v3/getResearchDetail_v3"
+        # 경로는 공식 페이지(서비스 URL prism_v3)와 실호출 응답으로 확인. 응답 필드는 미확인(notes 참고).
         verification_status: VERIFIED
         verified_source: "https://www.data.go.kr/data/15080254/openapi.do"
-        verified_at: "2026-08-22"
+        verified_at: "2026-12-19"
         verified_method: web_search
     credential_guide_required: true
     auth_docs_url: "https://www.data.go.kr/data/15080254/openapi.do"
@@ -292,6 +293,10 @@ sources:
     lookback_days: 3
     notes: >-
       공공데이터포털 인증키는 Encoding/Decoding 두 가지가 발급됩니다.
+      [2026-12-19] 서비스 경로가 prism_v2 → prism_v3 로 바뀌었습니다. v2 는 키 없이 호출해도
+      NO_OPENAPI_SERVICE_ERROR(12, 폐기)이고 v3 는 SERVICE_KEY_IS_NULL(20)로 응답합니다
+      (=경로는 유효). v3 의 요청인자·응답 필드명은 키가 없어 대조하지 못했으므로
+      키 발급 후 `python main.py doctor --probe` 로 확인하십시오.
       응답 필드명은 데이터셋 상세페이지의 '출력결과' 표를 확인해 field_map 을 조정하십시오.
 
   - source_id: law_go_kr
@@ -697,9 +702,10 @@ sources:
     # 대량 결과는 cursor 페이지네이션 사용 (§4.4 B)
     use_cursor: true
     # 증분 조회에 쓰는 날짜 필터. from_updated_date 는 Premium 전용이므로
-    # 기본값은 모든 키가 쓸 수 있는 from_created_date 입니다.
-    # Premium 구독 중이면 from_updated_date 로 바꾸면 수정본까지 잡습니다.
-    openalex_date_filter: "from_created_date"
+    # 기본값은 모든 키가 쓸 수 있는 from_publication_date 입니다.
+    # from_created_date / from_updated_date 는 유료 구독 전용이며 무료 키로는
+    # 403 "Plan upgrade required" 가 납니다 (2026-12-19 실제 호출로 확인).
+    openalex_date_filter: "from_publication_date"
     notes: >-
       2026-02-13 부터 API Key 가 필수이며 polite pool(mailto)은 폐지되었습니다.
       키가 없으면 시험용 무료 크레딧 소진 후 409 를 반환하므로 반드시 발급받으십시오.
@@ -745,7 +751,9 @@ sources:
     mode: [QUERY, OA_RESOLVER]
     query_language: en
     priority: 2
-    enabled: true
+    # 2026-12-19 운영자 결정으로 수집 대상에서 제외했습니다 (API 키를 발급받지 않음).
+    # 다시 쓰려면 CORE_API_KEY 를 .env 에 넣고 true 로 바꾸십시오.
+    enabled: false
     access_methods:
       - type: OPEN_API
         auth_type: API_KEY
