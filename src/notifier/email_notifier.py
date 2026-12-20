@@ -52,7 +52,7 @@ class EmailNotifier(Notifier):
         self.smtp_port = int(app.get("notification.email.smtp_port", 587))
         self.use_starttls = bool(app.get("notification.email.use_starttls", True))
         self.subject_prefix = str(
-            app.get("notification.email.subject_prefix", "[DL-RCIS 일일 리서치 브리핑]")
+            app.get("notification.email.subject_prefix", "[DL-RCIS 월간 리서치 브리핑]")
         )
         self.card_priorities = {
             PriorityLevel(p) for p in app.get("notification.card_priorities", ["P1", "P2"])

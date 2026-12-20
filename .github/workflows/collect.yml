@@ -1,16 +1,19 @@
 name: 자료 수집
 
-# DL-RCIS 정기 수집 (PRD §16).
-#   - 매일 07:17 KST : 일일 증분 수집
-#   - 매월 2일 05:13 KST : 월간 정합성 점검
+# DL-RCIS 정기 수집.
+#   - 매월 1일 09:13 KST : 지난 실행 이후의 신규 자료를 수집하고 브리핑을 보냅니다.
+#     (실행일 기준 31일 안에 발행된 자료만 다룹니다 — config.yaml 의
+#      discovery.max_publication_age_days)
 #   - 수동 실행 : Actions 탭 → 자료 수집 → Run workflow
+#
+# 실행 사이의 수집 이력은 Actions 캐시에 있습니다. 캐시는 7일간 쓰이지 않으면
+# 삭제되므로 "수집 상태 유지" 워크플로(keep-state.yml)가 며칠마다 캐시를 읽어 둡니다.
 #
 # 인증정보는 GitHub Secrets 에서 주입됩니다. 저장소에 .env 를 두지 마십시오.
 # GitHub 의 예약 실행은 수 분~수십 분 늦게 시작될 수 있습니다.
 on:
   schedule:
-    - cron: "17 22 * * *"   # 07:17 KST (UTC 22:17 전날)
-    - cron: "13 20 1 * *"   # 매월 2일 05:13 KST (UTC 1일 20:13)
+    - cron: "13 0 1 * *"    # 매월 1일 09:13 KST (UTC 1일 00:13)
   workflow_dispatch:
     inputs:
       mode:
@@ -55,6 +58,11 @@ jobs:
     env:
       TZ: Asia/Seoul
       PYTHONUTF8: "1"
+      # 구글 드라이브 저장 사용 여부 (Secrets 에 RCLONE_CONFIG 가 있으면 켜짐).
+      # 값 자체가 아니라 "있다/없다"만 담습니다.
+      DRIVE_ENABLED: ${{ secrets.RCLONE_CONFIG != '' }}
+      # 드라이브 안의 저장 폴더 (rclone 원격 이름:폴더)
+      DRIVE_ROOT: "gdrive:DL-RCIS"
 
     steps:
       - uses: actions/checkout@v4
@@ -78,11 +86,57 @@ jobs:
           restore-keys: |
             dlrcis-data-
 
+      # ----------------------------------------------------------------
+      # 구글 드라이브 (선택) — 수집 이력의 기준 저장소
+      #   DL-RCIS/library/      주제별 원문
+      #   DL-RCIS/manifests/    일자별 수집 목록
+      #   DL-RCIS/summaries/    요약
+      #   DL-RCIS/수집목록.xlsx  누적 목록
+      #   DL-RCIS/_state/       수집 이력 DB (다음 실행이 이어받음)
+      # ----------------------------------------------------------------
+      - name: 구글 드라이브 연결
+        if: env.DRIVE_ENABLED == 'true'
+        env:
+          RCLONE_CONFIG_CONTENT: ${{ secrets.RCLONE_CONFIG }}
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y -qq rclone >/dev/null
+          mkdir -p ~/.config/rclone
+          printf '%s\n' "$RCLONE_CONFIG_CONTENT" > ~/.config/rclone/rclone.conf
+          chmod 600 ~/.config/rclone/rclone.conf
+          # 연결이 안 되면 여기서 멈춥니다. 이력 없이 수집하면 이미 알린 자료를
+          # 다시 알리게 되고, 결과도 올릴 수 없습니다.
+          rclone mkdir "$DRIVE_ROOT" >/dev/null 2>&1 || true
+          rclone lsd "$DRIVE_ROOT" >/dev/null 2>&1 || {
+            echo "::error::구글 드라이브에 연결하지 못했습니다. Secrets 의 RCLONE_CONFIG 를 확인하세요."
+            exit 1
+          }
+          echo "구글 드라이브 연결 확인: $DRIVE_ROOT"
+
+      - name: 드라이브에서 수집 이력 받기
+        if: env.DRIVE_ENABLED == 'true'
+        run: |
+          set -euo pipefail
+          # 목록 조회가 실패하면(일시 장애 등) "이력 없음"으로 오인하지 않고 멈춥니다.
+          # 이력 없이 수집한 뒤 올리면 드라이브의 기존 이력을 덮어쓰게 됩니다.
+          top="$(rclone lsf "$DRIVE_ROOT" 2>/dev/null)" || {
+            echo "::error::구글 드라이브 폴더를 읽지 못했습니다."; exit 1; }
+          if printf '%s\n' "$top" | grep -qx "_state/"; then
+            mkdir -p data/metadata
+            rclone copy "$DRIVE_ROOT/_state/metadata" data/metadata >/dev/null 2>&1 || {
+              echo "::error::드라이브의 수집 이력을 받지 못했습니다."; exit 1; }
+            [ -f data/metadata/dlrcis.db ] || {
+              echo "::error::드라이브의 _state 폴더에 이력 DB 가 없습니다."; exit 1; }
+            echo "드라이브의 수집 이력을 받았습니다."
+            ls -la data/metadata | sed -n '1,10p'
+          else
+            echo "드라이브에 수집 이력이 없습니다 (첫 실행). 캐시에 남은 이력이 있으면 그것을 씁니다."
+          fi
+
       - name: 실행 인자 결정
         id: args
         env:
           EVENT: ${{ github.event_name }}
-          SCHEDULE: ${{ github.event.schedule }}
           IN_MODE: ${{ inputs.mode }}
           IN_SOURCES: ${{ inputs.sources }}
           IN_SINCE: ${{ inputs.since }}
@@ -93,7 +147,9 @@ jobs:
           set -euo pipefail
           args=()
           if [ "$EVENT" = "schedule" ]; then
-            if [ "$SCHEDULE" = "13 20 1 * *" ]; then args+=(--reconcile); else args+=(--daily); fi
+            # 증분 수집: 마지막으로 성공한 실행 이후(+3일 여유)를 조회합니다.
+            # 한 달을 건너뛰어도 다음 실행이 그 기간까지 거슬러 조회합니다.
+            args+=(--daily)
           else
             case "$IN_MODE" in
               reconcile) args+=(--reconcile) ;;
@@ -166,8 +222,43 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
+      - name: 드라이브에 저장
+        id: drive_upload
+        if: always() && inputs.dry_run != true && env.DRIVE_ENABLED == 'true'
+        run: |
+          set -uo pipefail
+          status=0
+          up() {  # up <로컬 경로> <드라이브 경로>
+            [ -e "$1" ] || return 0
+            local out rc
+            out="$(rclone copy "$1" "$2" --transfers 4 2>&1)"; rc=$?
+            printf '%s\n' "$out" | grep -v "shared Google Drive client_id" | sed '/^$/d' || true
+            [ "$rc" -eq 0 ] && echo "올림: $1 → $2" || echo "실패($rc): $1 → $2"
+            return "$rc"
+          }
+          up data/library   "$DRIVE_ROOT/library"   || status=1
+          up data/manifests "$DRIVE_ROOT/manifests" || status=1
+          up data/summaries "$DRIVE_ROOT/summaries" || status=1
+          if [ -f data/metadata/list_download_resources.xlsx ]; then
+            rclone copyto data/metadata/list_download_resources.xlsx "$DRIVE_ROOT/수집목록.xlsx" \
+              >/dev/null 2>&1 || status=1
+          fi
+          # 이력 DB 는 마지막에 올립니다 (원문이 먼저 올라가 있어야 이력과 어긋나지 않음).
+          up data/metadata  "$DRIVE_ROOT/_state/metadata" || status=1
+          if [ "$status" -ne 0 ]; then
+            echo "::error::구글 드라이브에 일부를 올리지 못했습니다."
+            exit 1
+          fi
+          {
+            echo "### 구글 드라이브"
+            echo '```'
+            echo "원문 파일 수: $(rclone size "$DRIVE_ROOT/library" 2>/dev/null | sed -n '1,2p' | tr '\n' ' ')"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # 드라이브를 쓰지 않을 때만 캐시에 이력을 둡니다.
       - name: 수집 상태 저장
-        if: always() && inputs.dry_run != true
+        if: always() && inputs.dry_run != true && env.DRIVE_ENABLED != 'true'
         uses: actions/cache/save@v4
         with:
           path: data

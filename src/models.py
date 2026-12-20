@@ -394,6 +394,10 @@ class SourceRunReport(BaseModel):
     downloaded: int = 0
     link_only: int = 0
     failed: int = 0
+    #: 주제와 무관해 저장하지 않은 검색 결과 수
+    irrelevant: int = 0
+    #: 발행일이 수집 기준 기간보다 오래되어 저장하지 않은 자료 수
+    stale: int = 0
     skipped_reason: str = ""
     error_code: str = ""
     error_message: str = ""

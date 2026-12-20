@@ -21,7 +21,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from ..classifier import RelevanceScorer, TopicClassifier
-from ..config_loader import Settings
+from ..config_loader import Settings, TopicRegistry
 from ..connectors import (
     ConnectorContext,
     ConnectorError,
@@ -55,6 +55,7 @@ from ..storage import Library, ManifestWriter, ResourceExporter
 from ..summarizer import Summarizer, build_summarizer
 from ..validators import FileValidator, LicenseValidator, LinkValidator
 from .query_expander import QueryExpander
+from ..relevance import any_term_in_text, is_stale, max_publication_age_days
 
 logger = logging.getLogger(__name__)
 
@@ -141,6 +142,15 @@ class Pipeline:
         dry_run: bool = False,
     ) -> RunReport:
         window = self._resolve_window(run_type, since, until)
+        # 최근에 발행된 자료만 다룹니다. 서지 DB 는 색인·수정 시점 기준으로 조회되기 때문에
+        # 몇 년 전 자료가 "신규"로 섞여 들어옵니다. 과거 자료를 일부러 모으는
+        # 백필(--backfill)에는 적용하지 않습니다.
+        max_age = max_publication_age_days(self.settings.app)
+        self._publication_cutoff = (
+            window[1] - timedelta(days=max_age)
+            if max_age > 0 and run_type != RunType.BACKFILL
+            else None
+        )
         report = RunReport(
             run_type=run_type,
             started_at=datetime.now(),
@@ -236,6 +246,8 @@ class Pipeline:
 
         try:
             connector.reset_query_stats()
+            # 발행일 하한을 지원하는 소스가 검색 단계에서부터 과거 자료를 거르도록 알려 줍니다.
+            connector.publication_floor = getattr(self, "_publication_cutoff", None)
             queries = connector.prepare_queries()
             raw_items = list(connector.discover(source_since, until, queries))
         except ConnectorError as exc:
@@ -280,6 +292,12 @@ class Pipeline:
                 outcome = self._process_item(connector, raw, report, dry_run=dry_run)
                 if outcome.outcome == "SKIPPED":
                     unreadable += 1
+                elif outcome.outcome == "IRRELEVANT":
+                    result.irrelevant += 1
+                    continue
+                elif outcome.outcome == "STALE":
+                    result.stale += 1
+                    continue
             except Exception as exc:
                 logger.exception("[%s] 자료 처리 중 오류: %s", source.source_id, exc)
                 self.repo.log_error(
@@ -309,13 +327,16 @@ class Pipeline:
 
         self.repo.record_source_attempt(source.source_id, success=True)
         logger.info(
-            "[%s] 완료 — 신규 %d / 수정 %d / 중복 %d / 다운로드 %d / 링크만 %d",
+            "[%s] 완료 — 신규 %d / 수정 %d / 중복 %d / 다운로드 %d / 링크만 %d / "
+            "무관 제외 %d / 과거 발행 제외 %d",
             source.source_id,
             result.new_resources,
             result.updated_resources,
             result.duplicates,
             result.downloaded,
             result.link_only,
+            result.irrelevant,
+            result.stale,
         )
         return result
 
@@ -369,6 +390,30 @@ class Pipeline:
     # ==================================================================
     # 자료 1건 처리 (§6.1 4~15단계)
     # ==================================================================
+    def _is_irrelevant(self, resource: Resource, raw, source) -> bool:
+        """키워드 검색으로 찾았지만 주제와 무관한 자료인지 판정합니다.
+
+        버리는 조건은 셋 모두일 때입니다.
+          1) 키워드 검색 결과다 (질의 없이 목록 전체를 받는 소스는 대상이 아님)
+          2) 분류기가 어느 주제에도 넣지 못했다
+          3) 그 자료를 찾은 질의어가 제목·초록·키워드 어디에도 없다
+        분류는 안 됐지만 질의어가 실제로 들어 있는 자료는 '미분류_검토필요'로 남깁니다.
+        """
+        if not bool(self.settings.app.get("discovery.relevance_gate", True)):
+            return False
+        if getattr(source, "relevance_gate", True) is False:
+            return False
+        query = getattr(raw, "discovered_by_query", None)
+        if query is None:
+            return False
+        if resource.topic_primary != TopicRegistry.UNCLASSIFIED:
+            return False
+        text = " ".join(
+            [resource.title_original, resource.abstract_original, " ".join(resource.keywords)]
+        )
+        terms = [*query.original_terms, *query.expanded_terms]
+        return not any_term_in_text(terms, text)
+
     def _process_item(
         self, connector: SourceConnector, raw, report: RunReport, *, dry_run: bool
     ) -> ProcessOutcome:
@@ -379,6 +424,11 @@ class Pipeline:
 
         source = connector.config
         resource.source_id = source.source_id
+
+        # 4') 발행일 확인 — 기준 기간보다 오래된 자료는 다루지 않습니다.
+        cutoff = getattr(self, "_publication_cutoff", None)
+        if cutoff and is_stale(resource.publication_date, resource.source_registered_date, cutoff):
+            return ProcessOutcome(outcome="STALE")
 
         # 5) 접근정책·라이선스 검사
         self.license_validator.apply(resource, source_download_policy=source.download_policy.value)
@@ -391,6 +441,11 @@ class Pipeline:
         # DOI 기준 서지 보강 (Crossref 를 기준축으로 사용)
         if self._crossref_resolver and resource.doi and source.source_id != "crossref":
             resource = self._crossref_resolver.enrich(resource)
+            # 보강으로 발행일이 채워졌을 수 있으므로 다시 확인합니다.
+            if cutoff and is_stale(
+                resource.publication_date, resource.source_registered_date, cutoff
+            ):
+                return ProcessOutcome(outcome="STALE")
 
         # 6) DOI/공식 ID 기반 1차 중복 판별
         dedup = self.deduplicator.check_metadata(resource)
@@ -418,6 +473,10 @@ class Pipeline:
         # 12-a) 1차 분류·점수 — 다운로드 대상 선별에 사용 (§6.3 3차 우선순위 필터)
         self.classifier.apply(resource)
         self.scorer.score(resource)
+
+        # 12-a') 주제 적합성 확인 — 무관한 검색 결과는 저장·다운로드하지 않습니다.
+        if self._is_irrelevant(resource, raw, source):
+            return ProcessOutcome(outcome="IRRELEVANT")
 
         extracted: ExtractedText | None = None
 

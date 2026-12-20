@@ -53,7 +53,7 @@ def render_email(
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>DL-RCIS 일일 리서치 브리핑</title>
+<title>DL-RCIS 월간 리서치 브리핑</title>
 </head>
 <body style="margin:0;padding:12px;background-color:#f4f5f7;
  font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Noto Sans KR',sans-serif;">
@@ -93,7 +93,7 @@ def _render_header(report: RunReport, cards: list[Resource], collected_on: date)
         for label, value in stats
     )
     return f"""<div style="background:#1a73e8;border-radius:10px 10px 0 0;padding:16px 14px 12px;">
-  <div style="font-size:17px;font-weight:700;color:#ffffff;">📚 DL-RCIS 일일 리서치 브리핑</div>
+  <div style="font-size:17px;font-weight:700;color:#ffffff;">📚 DL-RCIS 월간 리서치 브리핑</div>
   <div style="font-size:12px;color:#e3f2fd;margin-top:3px;">
     수집일 {_esc(collected_on.isoformat())} · 실행유형 {_esc(report.run_type.value)}
     · 검색어사전 {_esc(report.dictionary_version)}
@@ -311,7 +311,7 @@ def _shorten_path(path: str, limit: int = 46) -> str:
 def render_text_fallback(report: RunReport, resources: list[Resource]) -> str:
     """HTML 을 표시하지 못하는 클라이언트용 평문 본문."""
     lines = [
-        "DL-RCIS 일일 리서치 브리핑",
+        "DL-RCIS 월간 리서치 브리핑",
         f"신규 {report.new_count}건 / 수정 {report.updated_count}건 / "
         f"실패 소스 {len(report.broken_sources)}개 / 설정 대기 {len(report.unconfigured_sources)}개",
         "",

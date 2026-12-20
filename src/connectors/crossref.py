@@ -23,6 +23,7 @@ from ..normalizers.normalize import (
     parse_date,
     year_of,
 )
+from ..relevance import any_term_in_text, is_acronym, term_in_text
 from ..http_client import describe_http_error
 from .base import SourceConnector
 
@@ -33,21 +34,37 @@ class CrossrefConnector(SourceConnector):
     connector_id = "crossref"
 
     ROWS_PER_QUERY = 25
+    #: 질의(검색어 묶음) 하나에서 실제로 보낼 용어 수
+    MAX_TERMS_PER_QUERY = 3
 
     def discover(self, since: date, until: date, queries: Sequence[Query]) -> Iterator[RawItem]:
+        """용어별로 한 번씩 검색합니다.
+
+        `query.bibliographic` 은 불리언·따옴표를 해석하지 않는 자유 문장 검색입니다.
+        `"A" OR "B" OR IHL` 처럼 묶어 보내면 OR·약어까지 낱말로 취급되어 수십만 건이
+        걸리고, 최신 색인순으로 받으면 주제와 무관한 자료가 그대로 들어옵니다
+        (2026-12 실측: 25건 중 24건 무관). 그래서
+          1) 용어 하나를 한 요청으로 보내고
+          2) 관련도순으로 받고
+          3) 그 용어가 제목·초록·학술지명·주제어에 실제로 있는 것만 통과시킵니다.
+        """
         method = self.require_method("OPEN_API")
         seen: set[str] = set()
         emitted = 0
 
-        for query in queries:
+        for query, term in self._search_terms(queries):
             if emitted >= self._limit():
                 return
             params: dict[str, str | int] = {
-                "query.bibliographic": query.query_string,
-                # 등록 지연을 고려해 index-date 기준으로 재조회 (§UC-02 look-back)
-                "filter": f"from-index-date:{since.isoformat()},until-index-date:{until.isoformat()}",
+                "query.bibliographic": term,
+                # 등록 지연을 고려해 index-date 기준으로 재조회 (§UC-02 look-back).
+                # 색인일만으로 거르면 재색인된 과거 논문이 섞이므로 발행일 하한도 겁니다.
+                "filter": (
+                    f"from-index-date:{since.isoformat()},until-index-date:{until.isoformat()}"
+                    f"{self._pub_date_filter()}"
+                ),
                 "rows": self.ROWS_PER_QUERY,
-                "sort": "indexed",
+                "sort": "relevance",
                 "order": "desc",
                 # select 에 지원되지 않는 필드가 하나라도 있으면 요청 전체가 400 입니다.
                 # 2026-08-23 확인: language 는 select 대상이 아닙니다
@@ -67,7 +84,7 @@ class CrossrefConnector(SourceConnector):
                 self.note_query_failed(exc)
                 logger.warning(
                     "[crossref] 질의 실패: %s (질의: %.40s)",
-                    describe_http_error(exc), query.query_string,
+                    describe_http_error(exc), term,
                 )
                 continue
 
@@ -75,11 +92,43 @@ class CrossrefConnector(SourceConnector):
                 doi = normalize_doi(item.get("DOI"))
                 if not doi or doi in seen:
                     continue
+                if not term_in_text(term, _searchable_text(item)):
+                    continue
+                if any_term_in_text(query.exclude_terms, _searchable_text(item)):
+                    continue
                 seen.add(doi)
                 yield RawItem(source_id=self.config.source_id, payload=item, discovered_by_query=query)
                 emitted += 1
                 if emitted >= self._limit():
                     return
+
+    def _pub_date_filter(self) -> str:
+        """발행일 하한 필터 (파이프라인이 정한 기준일이 있을 때만).
+
+        연·월까지만 있는 발행일은 그 달 1일로 색인되므로, 기준일이 속한 달의 1일로
+        넓혀서 요청하고 정확한 판정은 파이프라인의 `is_stale` 에 맡깁니다.
+        """
+        floor = getattr(self, "publication_floor", None)
+        if floor is None:
+            return ""
+        return f",from-pub-date:{floor.replace(day=1).isoformat()}"
+
+    def _search_terms(self, queries: Sequence[Query]) -> Iterator[tuple[Query, str]]:
+        """질의별로 실제 전송할 용어를 고릅니다 (약어 제외, 중복 제거)."""
+        sent: set[str] = set()
+        for query in queries:
+            picked = 0
+            for term in [*query.original_terms, *query.expanded_terms]:
+                term = clean_whitespace(term)
+                key = term.casefold()
+                # 약어(IHL 등)는 단독 검색어로는 너무 모호합니다. 구(phrase) 용어만 보냅니다.
+                if not term or key in sent or is_acronym(term) or not term.isascii():
+                    continue
+                sent.add(key)
+                yield query, term
+                picked += 1
+                if picked >= self.MAX_TERMS_PER_QUERY:
+                    break
 
     def normalize(self, raw: RawItem) -> Resource | None:
         item = raw.payload
@@ -173,6 +222,17 @@ class CrossrefResolver:
 # ---------------------------------------------------------------------------
 # helpers
 # ---------------------------------------------------------------------------
+
+def _searchable_text(item: dict) -> str:
+    """질의어 일치 확인에 쓰는 텍스트 (제목·초록·학술지명·주제어)."""
+    parts = [
+        _first(item.get("title")),
+        str(item.get("abstract") or ""),
+        _first(item.get("container-title")),
+        " ".join(str(s) for s in (item.get("subject") or [])),
+    ]
+    return " ".join(p for p in parts if p)
+
 
 def _first(value: object) -> str:
     if isinstance(value, (list, tuple)):

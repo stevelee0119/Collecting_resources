@@ -152,10 +152,13 @@ def _print_summary(report) -> None:
     print(f" 신규     : {report.new_count}건")
     print(f" 수정     : {report.updated_count}건")
     print(f" 상태     : {report.status}")
-    print("=" * 62)
-    header = f"{'소스':<18}{'탐색':>6}{'신규':>6}{'수정':>6}{'중복':>6}{'저장':>6}{'링크':>6}"
+    print("=" * 74)
+    header = (
+        f"{'소스':<18}{'탐색':>6}{'신규':>6}{'수정':>6}{'중복':>6}{'저장':>6}{'링크':>6}"
+        f"{'무관':>6}{'과거':>6}"
+    )
     print(header)
-    print("-" * 62)
+    print("-" * 74)
     for source in report.sources:
         if source.error_code:
             label = "설정대기" if source.unconfigured else "실패"
@@ -167,9 +170,11 @@ def _print_summary(report) -> None:
         print(
             f"{source.source_id:<18}{source.discovered:>6}{source.new_resources:>6}"
             f"{source.updated_resources:>6}{source.duplicates:>6}"
-            f"{source.downloaded:>6}{source.link_only:>6}"
+            f"{source.downloaded:>6}{source.link_only:>6}{source.irrelevant:>6}"
+            f"{source.stale:>6}"
         )
-    print("=" * 62)
+    print("=" * 74)
+    print(" 무관 = 주제와 무관해 제외 / 과거 = 발행일이 기준 기간보다 오래되어 제외")
 
     if report.status == "FAILED":
         print("\n[수집 실패] 시도한 모든 소스가 실패했습니다. 신규 0건은 '자료 없음'이 아닙니다.")
