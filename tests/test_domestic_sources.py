@@ -6,6 +6,7 @@ from datetime import date
 
 from src.connectors.base import SourceConnector
 from src.connectors.law_openapi import LawOpenApiConnector, _parse_law_xml, _public_link
+from src.connectors.kci import KciConnector, _parse_kci_api_xml
 from src.connectors.prism import PrismConnector
 from src.models import Query, RawItem
 
@@ -224,3 +225,107 @@ def test_prism_item_without_detail_is_skipped():
     raw = RawItem(source_id="prism", payload={"list": {}, "detail": {}})
     connector = _bare(PrismConnector, _PrismClient())
     assert connector.normalize(raw) is None
+
+
+def test_prism_skips_research_whose_report_is_not_uploaded_yet():
+    detail = {**PRISM_DETAIL, "reportInfo": {"url": [], "title": ""}}
+    connector = _bare(PrismConnector, _PrismClient(detail=detail))
+    items = list(connector.discover(date(2026, 11, 20), date(2026, 12, 20), [_query("군 사법제도")]))
+    assert items == []
+
+
+# ---------------------------------------------------------------------------
+# KCI Open API
+# ---------------------------------------------------------------------------
+
+def _kci_xml(*records: str) -> bytes:
+    return ("<?xml version='1.0' encoding='UTF-8'?><MetaData><inputData><key>k</key></inputData>"
+            "<outputData><result><total>2</total></result>" + "".join(records)
+            + "</outputData></MetaData>").encode()
+
+
+def _kci_record(article_id: str, title: str, year: str, month: str) -> str:
+    return f"""<record><journalInfo><journal-name>강원법학</journal-name>
+    <publisher-name>비교법학연구소</publisher-name><pub-year>{year}</pub-year><pub-mon>{month}</pub-mon>
+    <volume>74</volume><issue /></journalInfo>
+    <articleInfo article-id="{article_id}"><article-categories>기타법학</article-categories>
+    <title-group><article-title lang="original"><![CDATA[{title}]]></article-title>
+    <article-title lang="english"><![CDATA[A Study]]></article-title></title-group>
+    <author-group><author>홍길동(국방대학교)</author><author>김철수</author></author-group>
+    <abstract-group><abstract lang="original"><![CDATA[군사법원 제도를 검토한다.]]></abstract></abstract-group>
+    <doi>10.33982/klr.2026.74.1</doi>
+    <url>https://www.kci.go.kr/kciportal/ci/sereArticleSearch/ciSereArtiView.kci?sereArticleSearchBean.artiId={article_id}</url>
+    </articleInfo></record>"""
+
+
+class _KciClient:
+    def __init__(self, content: bytes):
+        self.content = content
+        self.calls: list[dict] = []
+
+    def get(self, url, params=None, **kwargs):
+        self.calls.append(dict(params))
+        return _Response(self.content)
+
+
+def test_kci_api_record_is_read_from_its_nested_structure():
+    record = _parse_kci_api_xml(_kci_xml(_kci_record("ART003060412", "군사법원에 관한 소고", "2026", "12")))[0]
+    assert record["article_id"] == "ART003060412"
+    assert record["title"] == "군사법원에 관한 소고"
+    assert record["authors"] == ["홍길동(국방대학교)", "김철수"]
+    assert (record["pub_year"], record["pub_mon"]) == ("2026", "12")
+
+
+def test_kci_uses_open_api_when_a_key_exists_and_drops_old_issues():
+    client = _KciClient(_kci_xml(
+        _kci_record("ART1", "군사법원에 관한 소고", "2026", "12"),
+        _kci_record("ART2", "군사법원 연혁", "2026", "02"),
+    ))
+    connector = _bare(KciConnector, client)
+
+    class _Api:
+        endpoint = "https://example.test/kci"
+
+    connector.config.method = lambda name: _Api() if name == "OPEN_API" else None
+    connector.publication_floor = date(2026, 11, 19)
+    connector._now = lambda: None
+    items = list(connector.discover(date(2026, 1, 1), date(2026, 12, 20), [_query("군사법원", "군사재판")]))
+
+    assert {call["title"] for call in client.calls} == {"군사법원", "군사재판"}
+    assert all(call["pubiYr"] == 2026 for call in client.calls)
+    assert [item.payload["article_id"] for item in items] == ["ART1"]   # 2월호 제외, 중복 제거
+
+    resource = connector.normalize(items[0])
+    assert resource.title_original == "군사법원에 관한 소고"
+    assert resource.publication_date == date(2026, 12, 1)
+    assert resource.journal_or_series == "강원법학"
+    assert resource.doi == "10.33982/klr.2026.74.1"
+    assert resource.landing_url.endswith("artiId=ART1")
+    assert resource.license_unknown is True
+
+
+# ---------------------------------------------------------------------------
+# 소스별 발행일 기준
+# ---------------------------------------------------------------------------
+
+def test_source_can_override_the_publication_age_limit():
+    from src.discovery.pipeline import Pipeline
+
+    pipeline = Pipeline.__new__(Pipeline)
+    pipeline._publication_cutoff = date(2026, 11, 19)
+    pipeline._window_until = date(2026, 12, 20)
+
+    class _Source:
+        source_id = "s"
+
+    class _Yearly(_Source):
+        max_publication_age_days = 365
+
+    class _Unlimited(_Source):
+        max_publication_age_days = 0
+
+    assert pipeline._cutoff_for(_Source()) == date(2026, 11, 19)
+    assert pipeline._cutoff_for(_Yearly()) == date(2025, 12, 20)
+    assert pipeline._cutoff_for(_Unlimited()) is None
+    pipeline._publication_cutoff = None          # 백필에서는 소스 설정도 적용하지 않음
+    assert pipeline._cutoff_for(_Yearly()) is None

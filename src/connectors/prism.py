@@ -97,6 +97,10 @@ class PrismConnector(SourceConnector):
                 detail = self._detail(method.detail_endpoint or "", key, research_id)
                 if detail is None:
                     continue
+                # 보고서 파일이 아직 올라오지 않은 과제(진행 중인 연구)는 읽을 것이 없습니다.
+                # 파일이 올라온 뒤의 실행에서 수집됩니다.
+                if detail and not _report_file(_dict(detail.get("reportInfo")))[0]:
+                    continue
                 yield RawItem(
                     source_id=self.config.source_id,
                     payload={"list": row, "detail": detail},
@@ -141,7 +145,6 @@ class PrismConnector(SourceConnector):
 
         file_url, file_name = _report_file(report)
         ended = parse_date(research.get("research_end_date"))
-        started = parse_date(research.get("research_start_date") or row.get("research_date"))
         author = _text(contract.get("researcher_name") or row.get("researcher_name"))
         organ = _text(research.get("organ_name") or row.get("organ_name"))
         keywords = [k for k in (_text(part) for part in re.split(r"[,;·]", str(report.get("keyword") or ""))) if k]
@@ -159,7 +162,6 @@ class PrismConnector(SourceConnector):
             journal_or_series="정책연구보고서",
             # 보고서 공개일은 제공되지 않습니다. 연구 종료일을 발행일로 봅니다.
             publication_date=ended,
-            source_registered_date=started,
             source_modified_date=ended,
             discovered_at=self._now(),
             official_identifier=f"prism:{research_id}",

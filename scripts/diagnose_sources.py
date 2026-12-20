@@ -37,7 +37,7 @@ def call(label: str, url: str, params: dict, *, head: int = 500) -> str:
     body = response.text
     compact = re.sub(r"\s+", " ", body)
     print(f"[{label}] HTTP {response.status_code} · {response.headers.get('content-type', '')} · {len(body)}자")
-    print("    " + _mask(compact[:head]))
+    print("    " + _mask(re.sub(r"OC=[^&\"<\s]*", "OC=***", compact)[:head]))
     return body
 
 
@@ -105,10 +105,25 @@ def kci() -> None:
     key = os.environ.get("KCI_API_KEY") or ""
     print(f"\n===== KCI Open API (키 설정: {'예' if key else '아니오'}) =====")
     url = "https://open.kci.go.kr/po/openapi/openApiSearch.kci"
-    for label, title in (("단일어", TERM), ("OR문장", OR_QUERY)):
-        body = call(label, url, {"apiCode": "articleSearch", "key": key, "title": title,
-                                 "pubiYr": TODAY.year, "displayCount": 3}, head=900)
-        print(f"    total={count(body, 'total')}")
+    base = {"apiCode": "articleSearch", "key": key, "title": TERM, "displayCount": 100}
+    this_month = f"{TODAY:%Y%m}"
+    last_month = f"{(TODAY.replace(day=1) - timedelta(days=1)):%Y%m}"
+    probes = [
+        ("조건 없음", {}),
+        ("pubiYr=올해", {"pubiYr": TODAY.year}),
+        ("dateFrom~dateTo(최근 두 달)", {"dateFrom": last_month, "dateTo": this_month}),
+        ("pubYear=올해", {"pubYear": TODAY.year}),
+        ("sortNm=pubiYr desc", {"sortNm": "pubiYr", "sortDir": "desc"}),
+        ("OR문장", {"title": OR_QUERY, "displayCount": 3}),
+    ]
+    for label, extra in probes:
+        body = call(label, url, {**base, **extra}, head=200)
+        months = re.findall(r"<pub-year>\s*(\d+)\s*</pub-year>\s*<pub-mon>\s*(\d*)\s*</pub-mon>", body)
+        print(f"    total={count(body, 'total')} · 받은 건수={len(months)} · 발행연월(앞 12건)={['-'.join(m) for m in months[:12]]}")
+    body = call("레코드 1건 전체", url, {**base, "displayCount": 1}, head=10)
+    match = re.search(r"<record>.*?</record>", body, flags=re.S)
+    if match:
+        print("    " + _mask(re.sub(r"\s+", " ", match.group(0))[:3500]))
 
 
 if __name__ == "__main__":

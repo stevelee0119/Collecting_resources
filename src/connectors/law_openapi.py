@@ -53,6 +53,8 @@ class LawOpenApiConnector(SourceConnector):
         # (2026-12-20 실측: "군사법원" 사건명 검색 0건, 본문 검색 773건).
         search_scope = dict(getattr(self.config, "law_search_scope", None) or {})
         seen: set[tuple[str, str]] = set()
+        # 발행일 하한보다 오래된 자료는 여기서 걸러, 건수 상한을 과거 자료가 채우지 않게 합니다.
+        floor = max(since, self.publication_floor) if self.publication_floor else since
 
         for target in targets:
             doc_type, _ = TARGET_META.get(target, ("기타", "법령명한글"))
@@ -93,7 +95,7 @@ class LawOpenApiConnector(SourceConnector):
                     record["_document_type"] = doc_type
                     # 기간 필터 — 공포일/발령일/선고일/의결일 기준
                     key_date = _primary_date(record)
-                    if key_date and not (since <= key_date <= until):
+                    if key_date and not (floor <= key_date <= until):
                         continue
                     # 여러 용어에 걸린 같은 자료는 한 번만 넘깁니다.
                     record_key = (target, _record_id(record))
