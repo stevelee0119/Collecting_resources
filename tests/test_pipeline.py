@@ -529,27 +529,28 @@ def test_irrelevant_search_result_is_not_stored(stub_registry, repo, server):
     assert report.status == "SUCCEEDED"
 
 
-def test_unclassified_result_containing_the_query_term_is_kept(stub_registry, repo, server):
-    """분류는 안 됐어도 질의어가 실제로 들어 있으면 검토 폴더로 남깁니다."""
-    from src.connectors import CONNECTOR_REGISTRY
+def test_unclassified_result_containing_the_query_term_is_kept(stub_registry, repo):
+    """분류는 안 됐어도 질의어가 실제로 들어 있으면 버리지 않습니다 (검토 폴더로 남김)."""
+    from src.config_loader import TopicRegistry
+    from src.models import Query, RawItem, Resource
 
-    connector = CONNECTOR_REGISTRY["stub"]
+    query = Query(query_string="zebra crossing ordinance", language="en",
+                  original_terms=["zebra crossing ordinance"])
+    raw = RawItem(source_id="stub", payload={}, discovered_by_query=query)
+    source = stub_registry.sources.get("stub")
+
+    def resource(title: str) -> Resource:
+        return Resource(
+            source_id="stub", source_type="OPEN_API", work_id="id:x",
+            title_original=title, topic_primary=TopicRegistry.UNCLASSIFIED,
+        )
+
     with Pipeline(stub_registry, repo) as pipeline:
-        query = pipeline._connector_for(stub_registry.sources.get("stub")).prepare_queries()[0]
-    term = (query.original_terms + query.expanded_terms)[0]
-    report = run_pipeline(
-        stub_registry,
-        repo,
-        [{
-            "id": "stub:21",
-            "title": f"Gardening notes mentioning {term} in passing",
-            "landing": f"{server}/paper.pdf",
-            "download": f"{server}/paper.pdf",
-            "abstract": "정원 가꾸기.",
-        }],
-    )
-    assert connector is not None
-    assert len(report.resources) == 1
+        assert not pipeline._is_irrelevant(resource("On the Zebra-Crossing Ordinance"), raw, source)
+        assert pipeline._is_irrelevant(resource("Lithium metal batteries"), raw, source)
+        # 질의 없이 목록 전체를 받는 소스의 자료는 대상이 아닙니다.
+        no_query = RawItem(source_id="stub", payload={})
+        assert not pipeline._is_irrelevant(resource("Lithium metal batteries"), no_query, source)
 
 
 def test_old_publications_are_not_collected_in_regular_runs(stub_registry, repo, server):

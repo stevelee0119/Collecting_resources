@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Iterator, Sequence
-from datetime import date, timedelta
+from datetime import date
 
 from ..models import Query, RawItem, Resource
 from ..normalizers.normalize import (
@@ -61,7 +61,7 @@ class CrossrefConnector(SourceConnector):
                 # 색인일만으로 거르면 재색인된 과거 논문이 섞이므로 발행일 하한도 겁니다.
                 "filter": (
                     f"from-index-date:{since.isoformat()},until-index-date:{until.isoformat()}"
-                    f"{self._pub_date_filter(since, until)}"
+                    f"{self._pub_date_filter()}"
                 ),
                 "rows": self.ROWS_PER_QUERY,
                 "sort": "relevance",
@@ -102,13 +102,16 @@ class CrossrefConnector(SourceConnector):
                 if emitted >= self._limit():
                     return
 
-    def _pub_date_filter(self, since: date, until: date) -> str:
-        """발행일 하한 필터. 조회 시작일이 더 이르면(백필) 그 날짜를 씁니다."""
-        max_age = int(self.ctx.app.get("discovery.max_publication_age_days", 31) or 0)
-        if max_age <= 0:
+    def _pub_date_filter(self) -> str:
+        """발행일 하한 필터 (파이프라인이 정한 기준일이 있을 때만).
+
+        연·월까지만 있는 발행일은 그 달 1일로 색인되므로, 기준일이 속한 달의 1일로
+        넓혀서 요청하고 정확한 판정은 파이프라인의 `is_stale` 에 맡깁니다.
+        """
+        floor = getattr(self, "publication_floor", None)
+        if floor is None:
             return ""
-        floor = min(since, until - timedelta(days=max_age))
-        return f",from-pub-date:{floor.isoformat()}"
+        return f",from-pub-date:{floor.replace(day=1).isoformat()}"
 
     def _search_terms(self, queries: Sequence[Query]) -> Iterator[tuple[Query, str]]:
         """질의별로 실제 전송할 용어를 고릅니다 (약어 제외, 중복 제거)."""

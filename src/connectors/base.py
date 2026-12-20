@@ -103,6 +103,9 @@ class SourceConnector(ABC):
         #: "신규 자료 없음"과 "수집 고장"을 구분합니다.
         self.query_failures: int = 0
         self.last_query_error: str = ""
+        #: 이 날짜보다 먼저 발행된 자료는 수집 대상이 아닙니다 (None = 제한 없음).
+        #: 파이프라인이 실행마다 설정하며, 지원하는 Connector 가 검색 필터로 씁니다.
+        self.publication_floor: date | None = None
 
     # ------------------------------------------------------------------
     # 1) 질의 준비

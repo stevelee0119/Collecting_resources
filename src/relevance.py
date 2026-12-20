@@ -7,9 +7,12 @@
 from __future__ import annotations
 
 import calendar
+import logging
 import re
 from collections.abc import Iterable
 from datetime import date
+
+logger = logging.getLogger(__name__)
 
 _ACRONYM_MAX_LEN = 5
 
@@ -31,9 +34,26 @@ def term_in_text(term: str, text: str) -> bool:
         return False
     if is_acronym(term):
         return re.search(rf"(?<![A-Za-z0-9]){re.escape(term)}(?![A-Za-z0-9])", text) is not None
-    normalized_term = " ".join(term.casefold().split())
-    normalized_text = " ".join(text.casefold().split())
-    return normalized_term in normalized_text
+    return _normalize(term) in _normalize(text)
+
+
+def _normalize(value: str) -> str:
+    """대소문자·공백·구두점 차이를 없앱니다 ("law-of-armed-conflict" = "law of armed conflict")."""
+    return " ".join(re.sub(r"[^\w]+", " ", value.casefold(), flags=re.UNICODE).split())
+
+
+def max_publication_age_days(app, default: int = 31) -> int:
+    """`discovery.max_publication_age_days` 설정값. 잘못된 값이면 기본값을 씁니다."""
+    raw = app.get("discovery.max_publication_age_days", default)
+    try:
+        value = int(raw if raw is not None else default)
+    except (TypeError, ValueError):
+        logger.warning(
+            "discovery.max_publication_age_days 값 %r 을(를) 숫자로 읽을 수 없어 %d 일을 씁니다.",
+            raw, default,
+        )
+        return default
+    return max(value, 0)
 
 
 def any_term_in_text(terms: Iterable[str], text: str) -> bool:

@@ -55,7 +55,7 @@ from ..storage import Library, ManifestWriter, ResourceExporter
 from ..summarizer import Summarizer, build_summarizer
 from ..validators import FileValidator, LicenseValidator, LinkValidator
 from .query_expander import QueryExpander
-from ..relevance import any_term_in_text, is_stale
+from ..relevance import any_term_in_text, is_stale, max_publication_age_days
 
 logger = logging.getLogger(__name__)
 
@@ -145,7 +145,7 @@ class Pipeline:
         # 최근에 발행된 자료만 다룹니다. 서지 DB 는 색인·수정 시점 기준으로 조회되기 때문에
         # 몇 년 전 자료가 "신규"로 섞여 들어옵니다. 과거 자료를 일부러 모으는
         # 백필(--backfill)에는 적용하지 않습니다.
-        max_age = int(self.settings.app.get("discovery.max_publication_age_days", 31) or 0)
+        max_age = max_publication_age_days(self.settings.app)
         self._publication_cutoff = (
             window[1] - timedelta(days=max_age)
             if max_age > 0 and run_type != RunType.BACKFILL
@@ -246,6 +246,8 @@ class Pipeline:
 
         try:
             connector.reset_query_stats()
+            # 발행일 하한을 지원하는 소스가 검색 단계에서부터 과거 자료를 거르도록 알려 줍니다.
+            connector.publication_floor = getattr(self, "_publication_cutoff", None)
             queries = connector.prepare_queries()
             raw_items = list(connector.discover(source_since, until, queries))
         except ConnectorError as exc:
@@ -439,6 +441,11 @@ class Pipeline:
         # DOI 기준 서지 보강 (Crossref 를 기준축으로 사용)
         if self._crossref_resolver and resource.doi and source.source_id != "crossref":
             resource = self._crossref_resolver.enrich(resource)
+            # 보강으로 발행일이 채워졌을 수 있으므로 다시 확인합니다.
+            if cutoff and is_stale(
+                resource.publication_date, resource.source_registered_date, cutoff
+            ):
+                return ProcessOutcome(outcome="STALE")
 
         # 6) DOI/공식 ID 기반 1차 중복 판별
         dedup = self.deduplicator.check_metadata(resource)

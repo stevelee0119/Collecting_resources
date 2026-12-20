@@ -36,6 +36,7 @@ def _connector(client) -> CrossrefConnector:
     connector = CrossrefConnector.__new__(CrossrefConnector)
     connector.query_failures = 0
     connector.last_query_error = ""
+    connector.publication_floor = date(2026, 11, 19)
 
     class _Method:
         endpoint = "https://api.crossref.org/works"
@@ -79,8 +80,21 @@ def test_crossref_sends_one_phrase_per_request_sorted_by_relevance():
     assert sent == ["international humanitarian law", "law of armed conflict"]   # 약어는 보내지 않음
     assert all(c["sort"] == "relevance" for c in client.calls)
     assert all(" OR " not in term for term in sent)
-    # 재색인된 과거 논문을 막는 발행일 하한 (실행일 − 31일)
-    assert all("from-pub-date:2026-11-18" in c["filter"] for c in client.calls)
+    # 재색인된 과거 논문을 막는 발행일 하한 — 월 단위 날짜를 놓치지 않게 그 달 1일로 넓힘
+    assert all("from-pub-date:2026-11-01" in c["filter"] for c in client.calls)
+
+
+def test_crossref_has_no_publication_floor_for_backfill():
+    client = _Client({})
+    connector = _connector(client)
+    connector.publication_floor = None
+    list(connector.discover(date(2023, 1, 1), date(2026, 12, 19), [_query()]))
+    assert all("from-pub-date" not in c["filter"] for c in client.calls)
+
+
+def test_phrase_match_ignores_punctuation():
+    assert term_in_text("law of armed conflict", "The law-of-armed-conflict framework")
+    assert term_in_text("command responsibility", "Command, responsibility?") is True
 
 
 def test_crossref_keeps_only_items_that_contain_the_term():
@@ -126,3 +140,19 @@ def test_year_precision_date_uses_registration_date():
     assert not is_stale(date(2026, 1, 1), date(2026, 12, 15), CUTOFF)
     assert is_stale(date(2026, 1, 1), date(2026, 1, 20), CUTOFF)   # 실제로 연초에 등록된 자료
     assert is_stale(date(2023, 1, 1), date(2026, 12, 15), CUTOFF)  # 지난 해는 무조건 과거
+
+
+def test_bad_age_setting_falls_back_to_default():
+    from src.relevance import max_publication_age_days
+
+    class _App:
+        def __init__(self, value):
+            self.value = value
+
+        def get(self, key, default=None):
+            return self.value
+
+    assert max_publication_age_days(_App("31")) == 31
+    assert max_publication_age_days(_App("한달")) == 31
+    assert max_publication_age_days(_App(None)) == 31
+    assert max_publication_age_days(_App(0)) == 0
