@@ -24,6 +24,9 @@ OPEN_LICENSE_MARKERS = (
     "open government licence",
     "mit",
     "apache-2.0",
+    # 라이선스 이름은 없지만 색인(Unpaywall·Semantic Scholar·DOAJ·CORE)이 오픈액세스
+    # 사본임을 확인해 준 경우. 이 표지를 못 읽어 공개 원문을 받지 않던 문제가 있었습니다.
+    "오픈액세스",
 )
 
 #: 공공누리 유형 (제1유형만 상업적 이용까지 자유)
@@ -69,7 +72,9 @@ class LicenseValidator:
                 license_name=text,
                 is_open=True,
                 # CC-BY-NC/ND 계열은 내부 보관은 되지만 재배포 조건이 붙습니다.
-                redistributable="-nd" not in lowered and "noderiv" not in lowered,
+                # 라이선스 이름이 없는 오픈액세스 사본은 재배포 조건을 알 수 없습니다.
+                redistributable="-nd" not in lowered and "noderiv" not in lowered
+                and "오픈액세스" not in text,
                 note="오픈 라이선스 확인",
             )
 

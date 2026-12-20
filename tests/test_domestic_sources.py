@@ -349,3 +349,16 @@ def test_download_policy_follows_the_operator_rule():
     # 이용허락 표시가 없어도 공개 다운로드를 허용하는 소스의 자료는 받을 수 있어야 합니다.
     assert LicenseValidator().assess("", source_download_policy="allowed").is_open is True
     assert LicenseValidator().assess("", source_download_policy="oa_only").is_open is False
+
+
+def test_confirmed_open_access_copies_are_downloadable():
+    """색인이 오픈액세스 사본임을 확인해 준 자료는 라이선스 이름이 없어도 받습니다."""
+    from src.validators.license_validator import LicenseValidator
+
+    validator = LicenseValidator()
+    for label in ("오픈액세스 PDF 확인", "오픈액세스(라이선스 미표기)", "DOAJ 등재 오픈액세스"):
+        assessment = validator.assess(label, source_download_policy="oa_only")
+        assert assessment.is_open is True
+        assert assessment.redistributable is False
+    assert validator.assess("All rights reserved", source_download_policy="oa_only").is_open is False
+    assert validator.assess("cc-by", source_download_policy="oa_only").redistributable is True

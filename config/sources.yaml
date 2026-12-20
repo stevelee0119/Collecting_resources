@@ -691,7 +691,9 @@ sources:
     robots_policy: respect
     terms_checked_at: "2026-08-22"
     last_policy_review_at: "2026-08-22"
-    download_policy: link_only
+    # Crossref 자체는 서지 색인이지만, 오픈액세스로 확인된 사본(CC 라이선스 등)은 받습니다.
+    # 오픈액세스가 확인되지 않은 논문은 링크만 남깁니다.
+    download_policy: oa_only
     rate_limit_rps: 1.0
     lookback_days: 3
 
