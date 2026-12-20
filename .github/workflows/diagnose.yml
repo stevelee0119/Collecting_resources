@@ -7,7 +7,7 @@ on:
   # [임시] 브랜치에서 진단을 돌리기 위한 트리거. 병합 전에 제거합니다.
   push:
     branches: ["fix/domestic-sources"]
-    paths: ["scripts/diagnose_sources.py", ".github/workflows/diagnose.yml"]
+    paths: ["scripts/diagnose_sources.py", ".github/workflows/diagnose.yml", "src/**", "config/**"]
 
 permissions:
   contents: read
@@ -16,13 +16,13 @@ jobs:
   diagnose:
     name: 응답 진단
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - run: pip install httpx
+      - run: pip install -r requirements.txt
       - name: 진단
         env:
           TZ: Asia/Seoul
@@ -31,3 +31,35 @@ jobs:
           DATA_GO_KR_API_KEY: ${{ secrets.DATA_GO_KR_API_KEY }}
           KCI_API_KEY: ${{ secrets.KCI_API_KEY }}
         run: python scripts/diagnose_sources.py
+      # [임시] 고친 Connector 를 실제 키로 돌려 봅니다. 러너 안에만 저장하고 버립니다.
+      - name: 국내 소스 시험 수집
+        env:
+          TZ: Asia/Seoul
+          PYTHONUTF8: "1"
+          LAW_GO_KR_OC: ${{ secrets.LAW_GO_KR_OC }}
+          DATA_GO_KR_API_KEY: ${{ secrets.DATA_GO_KR_API_KEY }}
+          KCI_API_KEY: ${{ secrets.KCI_API_KEY }}
+          CONTACT_EMAIL: ${{ secrets.CONTACT_EMAIL }}
+        run: |
+          set +e
+          python main.py run --daily --source law_go_kr prism kci humanrights --no-notify 2>&1 \
+            | grep -v "OC=\|serviceKey=\|key=" | tail -150
+          echo "== 저장된 원문 =="
+          find . -newer requirements.txt -type f \( -name "*.pdf" -o -name "*.hwp*" \) | head -60
+          echo "== 소스별 저장 건수 =="
+          python - <<'PY'
+          import sqlite3, glob
+          for db in glob.glob("data/metadata/*.db"):
+              con = sqlite3.connect(db)
+              tables = [r[0] for r in con.execute("select name from sqlite_master where type='table'")]
+              print(tables)
+              for t in tables:
+                  cols = [c[1] for c in con.execute(f"pragma table_info({t})")]
+                  if "source_id" in cols and "title_original" in cols:
+                      extra = ", sum(download_url != '')" if "download_url" in cols else ""
+                      for row in con.execute(f"select source_id, count(*){extra} from {t} group by 1"):
+                          print(t, row)
+                      dcol = "publication_date" if "publication_date" in cols else "''"
+                      for row in con.execute(f"select source_id, {dcol}, substr(title_original,1,60) from {t} order by source_id, {dcol} desc limit 80"):
+                          print(row)
+          PY

@@ -125,6 +125,30 @@ class SourceConnector(ABC):
             max_queries=self.max_queries(),
         )
 
+    def iter_search_terms(
+        self, queries: Sequence[Query], *, max_terms_per_query: int = 3
+    ) -> Iterator[tuple[Query, str]]:
+        """질의(검색어 묶음)를 용어 하나씩으로 풀어 줍니다.
+
+        `Query.query_string` 은 `A OR B OR C` 형태입니다. 불리언을 해석하지 못하는 API 에
+        그대로 보내면 문장 전체와 일치하는 자료를 찾아 0건이 되거나(국가법령정보),
+        낱말 아무거나 일치하는 자료가 쏟아집니다(KCI·Crossref). 그런 소스는 이 메서드로
+        용어를 하나씩 보내야 합니다.
+        """
+        sent: set[str] = set()
+        for query in queries:
+            picked = 0
+            for term in [*query.original_terms, *query.expanded_terms]:
+                term = " ".join(str(term).split())
+                key = term.casefold()
+                if not term or key in sent:
+                    continue
+                sent.add(key)
+                yield query, term
+                picked += 1
+                if picked >= max_terms_per_query:
+                    break
+
     def max_queries(self) -> int:
         """소스별 질의 개수 상한. 우선순위가 높을수록 더 많이 탐색합니다."""
         return {1: 12, 2: 8, 3: 5}.get(self.config.priority, 5)

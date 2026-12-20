@@ -98,7 +98,14 @@ class GenericApiConnector(SourceConnector):
         date_format = str(req.get("date_format", "%Y-%m-%d"))
         emitted = 0
 
-        for query in queries:
+        # 불리언 검색을 지원한다고 확인된 API 만 request.boolean_query: true 로 두고
+        # "A OR B" 문장을 그대로 보냅니다. 기본은 용어를 하나씩 보냅니다.
+        if req.get("boolean_query"):
+            searches = [(query, query.query_string) for query in queries]
+        else:
+            searches = list(self.iter_search_terms(queries))
+
+        for query, term in searches:
             if emitted >= self._limit():
                 return
 
@@ -106,7 +113,7 @@ class GenericApiConnector(SourceConnector):
             if key_param := req.get("key_param"):
                 params[str(key_param)] = secret or ""
             if query_param := req.get("query_param"):
-                params[str(query_param)] = query.query_string
+                params[str(query_param)] = term
             if from_param := req.get("from_param"):
                 params[str(from_param)] = since.strftime(date_format)
             if until_param := req.get("until_param"):
@@ -124,7 +131,7 @@ class GenericApiConnector(SourceConnector):
                 self.note_query_failed(exc)
                 logger.warning(
                     "[%s] 질의 실패: %s (질의: %.40s)",
-                    self.config.source_id, describe_http_error(exc), query.query_string,
+                    self.config.source_id, describe_http_error(exc), term,
                 )
                 continue
 

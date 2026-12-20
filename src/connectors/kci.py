@@ -95,14 +95,16 @@ class KciConnector(SourceConnector):
         years = range(since.year, until.year + 1)
 
         emitted = 0
-        for query in queries:
+        # title 에 "A OR B" 를 보내면 낱말 아무거나 일치하는 논문이 쏟아집니다
+        # (2026-12-20 실측: 단일어 32건, OR 문장 15,395건). 용어를 하나씩 보냅니다.
+        for query, term in self.iter_search_terms(queries):
             for year in years:
                 if emitted >= self._limit():
                     return
                 params = {
                     "apiCode": api_code,
                     "key": api_key or "",
-                    "title": query.query_string,
+                    "title": term,
                     "pubiYr": year,
                 }
                 try:
@@ -113,7 +115,7 @@ class KciConnector(SourceConnector):
                     self.note_query_failed(exc)
                     logger.warning(
                         "[kci] Open API 질의 실패 (%d년): %s (질의: %.40s)",
-                        year, describe_http_error(exc), query.query_string,
+                        year, describe_http_error(exc), term,
                     )
                     continue
 
