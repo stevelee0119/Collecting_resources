@@ -177,6 +177,8 @@ def stub_registry(settings, monkeypatch):
     """레지스트리를 스텁 소스 하나로 교체합니다."""
     monkeypatch.setitem(CONNECTOR_REGISTRY, "stub", StubConnector)
     settings.sources.sources = [stub_source()]
+    # 테스트 서버는 127.0.0.1 에서 돕니다. 내부망 차단은 별도 테스트로 확인합니다.
+    settings.app.raw.setdefault("http", {})["block_private_addresses"] = False
     return settings
 
 

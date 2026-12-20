@@ -40,6 +40,7 @@ from ..downloader import Downloader, OpenAccessResolver
 from ..extractors import ExtractedText, TextExtractor
 from ..http_client import SharedHostState, build_client, resolve_user_agent
 from ..models import (
+    DownloadPolicy,
     AccessMode,
     CandidateKind,
     ErrorCode,
@@ -560,6 +561,15 @@ class Pipeline:
         candidate = connector.resolve_download(resource)
         if candidate is None and self._oa_resolver:
             candidate = self._oa_resolver.resolve(resource)
+        elif (
+            candidate is not None
+            and not candidate.is_open_access
+            and self._oa_resolver
+            and connector.config.download_policy == DownloadPolicy.OA_ONLY
+        ):
+            # 소스가 준 링크는 오픈액세스 여부를 알 수 없지만(출판사 링크 등),
+            # 다른 곳에 확인된 오픈액세스 사본이 있을 수 있습니다.
+            candidate = self._oa_resolver.resolve(resource) or candidate
         if candidate is None:
             resource.access_mode = AccessMode.LINK_ONLY
             return None

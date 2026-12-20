@@ -241,9 +241,13 @@ def _first(value: object) -> str:
 
 
 def _license_of(item: dict) -> tuple[str, bool]:
-    """라이선스 URL 과 '확인됨' 여부를 반환합니다."""
-    licenses = item.get("license") or []
-    for lic in licenses:
+    """라이선스 URL 과 '확인됨' 여부를 반환합니다.
+
+    한 논문에 라이선스가 여러 개 실리기도 합니다 (TDM 용 출판사 약관 + CC 라이선스 등).
+    순서와 무관하게 명시적 오픈 라이선스가 하나라도 있으면 그것을 씁니다.
+    """
+    first = ""
+    for lic in item.get("license") or []:
         url = clean_whitespace(lic.get("URL"))
         if not url:
             continue
@@ -251,8 +255,8 @@ def _license_of(item: dict) -> tuple[str, bool]:
         # 명시적 오픈 라이선스만 '확인됨' 으로 취급 (§8.4)
         if "creativecommons.org" in lowered or "opensource.org" in lowered:
             return url, True
-        return url, False
-    return "", False
+        first = first or url
+    return first, False
 
 
 def _pdf_link_of(item: dict) -> str:
