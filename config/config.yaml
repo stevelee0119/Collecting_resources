@@ -16,6 +16,11 @@ run:
   # 0 = 수집된 자료는 받을 수 있으면 모두 받습니다 (2026-12-20 운영자 방침). 주제와 무관한
   # 자료는 그 전에 discovery.relevance_gate 에서 이미 걸러집니다.
   download_relevance_threshold: 0
+  # 접속 실패 등으로 수집에 실패한 소스는 다른 소스를 모두 마친 뒤 한 번 더 시도합니다.
+  # (2026-12-21: 정부 사이트 4곳이 한 시간가량 응답하지 않다가 같은 코드로 다시 성공)
+  retry_failed_sources: true
+  # 재시도 전에 기다리는 시간(초)
+  retry_failed_sources_wait_seconds: 120
   # 요약을 생성할 최소 중요도
   summarize_relevance_threshold: 40
 
@@ -48,6 +53,8 @@ http:
   # User-Agent 에 서비스명과 관리자 연락처를 포함 (PRD 18.2 Polite Harvesting)
   user_agent: "DL-RCIS/2.1 (Research Collection Bot; +mailto:CONTACT_EMAIL_HERE)"
   timeout_seconds: 30
+  # 서버에 접속하는 데 허용하는 시간. 접속이 안 되는 서버는 빨리 포기합니다.
+  connect_timeout_seconds: 10
   download_timeout_seconds: 120
   max_retries: 3
   backoff_base_seconds: 2.0

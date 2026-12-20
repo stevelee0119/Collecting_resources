@@ -71,6 +71,9 @@ def app_config(project: Path) -> AppConfig:
     """실제 config.yaml 내용을 쓰되 경로만 임시 디렉터리로 돌립니다."""
     data = yaml.safe_load((CONFIG_DIR / "config.yaml").read_text(encoding="utf-8"))
     data["notification"]["enabled"] = False
+    # 실패 소스 재시도는 전용 테스트에서만 켭니다 (기다리는 시간 없이).
+    data["run"]["retry_failed_sources"] = False
+    data["run"]["retry_failed_sources_wait_seconds"] = 0
     return AppConfig(data, project)
 
 

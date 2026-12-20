@@ -16,6 +16,7 @@
 from __future__ import annotations
 
 import logging
+import time
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -183,6 +184,8 @@ class Pipeline:
                 )
                 report.sources.append(source_report)
 
+            self._retry_failed_sources(sources, window, report, dry_run=dry_run)
+
             report.finished_at = datetime.now()
 
             if not dry_run:
@@ -221,6 +224,40 @@ class Pipeline:
     # ==================================================================
     # 소스 단위 처리
     # ==================================================================
+    def _retry_failed_sources(self, sources, window, report: RunReport, *, dry_run: bool) -> None:
+        """수집에 실패한 소스를 마지막에 한 번 더 시도합니다.
+
+        서버가 잠시 응답하지 않았을 뿐이라면 다른 소스를 도는 동안 회복되는 경우가 많습니다.
+        키·주소가 없어 대기 중인 소스는 다시 해도 같으므로 제외합니다.
+        """
+        if not bool(self.app.get("run.retry_failed_sources", True)):
+            return
+        failed = [r for r in report.sources if r.broken]
+        if not failed:
+            return
+        by_id = {source.source_id: source for source in sources}
+        wait = float(self.app.get("run.retry_failed_sources_wait_seconds", 120))
+        logger.info(
+            "실패한 소스 %d개를 %d초 뒤 다시 시도합니다: %s",
+            len(failed), int(wait), ", ".join(r.source_id for r in failed),
+        )
+        if wait > 0:
+            time.sleep(wait)
+        for old in failed:
+            source = by_id.get(old.source_id)
+            if source is None:
+                continue
+            client = self._clients.get(source.source_id)
+            breaker = getattr(client, "breaker", None)
+            if breaker is not None:
+                breaker.record_success()  # 차단 상태를 풀고 다시 시도
+            retried = self._run_source(source, window[0], window[1], report, dry_run=dry_run)
+            if retried.broken:
+                logger.warning("[%s] 재시도도 실패했습니다.", source.source_id)
+                continue
+            logger.info("[%s] 재시도에서 수집에 성공했습니다.", source.source_id)
+            report.sources[report.sources.index(old)] = retried
+
     def _run_source(
         self,
         source: SourceConfig,

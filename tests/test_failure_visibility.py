@@ -290,3 +290,84 @@ def test_resources_of_runs_without_failed_alert_are_not_carried(flaky, repo):
     FlakyConnector.items = [ITEM]
     _run(flaky, repo)  # 발송을 시도하지 않은 실행(--no-notify 등)
     assert repo.unsent_resources() == []
+
+
+# ---------------------------------------------------------------------------
+# 접속이 안 되는 소스: 빨리 포기하고, 마지막에 한 번 더 시도
+# ---------------------------------------------------------------------------
+
+class RecoveringConnector(FlakyConnector):
+    """첫 시도에서는 서버가 응답하지 않다가 다음 시도에서 회복되는 소스."""
+
+    connector_id = "recovering"
+    attempts = 0
+    recover_on = 2
+
+    def discover(self, since: date, until: date, queries: Sequence[Query]) -> Iterator[RawItem]:
+        type(self).attempts += 1
+        if type(self).attempts < type(self).recover_on:
+            self.note_query_failed("ConnectTimeout: timed out")
+            return
+        yield from StubConnector.discover(self, since, until, queries)
+
+
+@pytest.fixture
+def recovering(settings, monkeypatch):
+    monkeypatch.setitem(CONNECTOR_REGISTRY, "recovering", RecoveringConnector)
+    settings.sources.sources = [stub_source(source_id="recovering", connector="recovering")]
+    settings.app.raw["run"]["retry_failed_sources"] = True
+    settings.app.raw["run"]["download_enabled"] = False
+    RecoveringConnector.attempts = 0
+    RecoveringConnector.recover_on = 2
+    RecoveringConnector.items = [ITEM]
+    return settings
+
+
+def test_failed_source_is_retried_at_the_end_and_recovers(recovering, repo):
+    report = _run(recovering, repo)
+
+    assert RecoveringConnector.attempts == 2
+    assert report.broken_sources == []
+    assert report.status == "SUCCEEDED"
+    assert [s.new_resources for s in report.sources] == [1]
+
+
+def test_source_that_stays_down_is_still_reported_as_failed(recovering, repo):
+    RecoveringConnector.recover_on = 99
+    report = _run(recovering, repo)
+
+    assert RecoveringConnector.attempts == 2          # 재시도는 한 번만
+    assert [s.source_id for s in report.broken_sources] == ["recovering"]
+    assert report.status == "FAILED"
+
+
+def test_unreachable_server_is_given_up_quickly(monkeypatch):
+    """접속이 안 되는 서버는 요청당 한 번만 더 시도합니다 (기본 재시도 3회를 다 쓰지 않음)."""
+    import httpx
+
+    from src.http_client import PoliteClient
+
+    client = PoliteClient(user_agent="t/1.0", rate_limit_rps=0, respect_robots=False, max_retries=3)
+    calls = {"connect": 0, "read": 0}
+
+    def unreachable(method, url, **kwargs):
+        calls["connect"] += 1
+        raise httpx.ConnectTimeout("timed out")
+
+    def slow(method, url, **kwargs):
+        calls["read"] += 1
+        raise httpx.ReadTimeout("timed out")
+
+    monkeypatch.setattr(client, "_sleep_backoff", lambda *a, **k: None)
+    try:
+        monkeypatch.setattr(client._client, "request", unreachable)
+        with pytest.raises(httpx.ConnectTimeout):
+            client.get("https://example.org/a")
+        monkeypatch.setattr(client._client, "request", slow)
+        with pytest.raises(httpx.ReadTimeout):
+            client.get("https://example.org/b")
+    finally:
+        client.close()
+
+    assert calls == {"connect": 2, "read": 4}
+    assert client.connect_timeout == 10.0
