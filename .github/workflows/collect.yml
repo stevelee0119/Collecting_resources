@@ -62,7 +62,9 @@ jobs:
       # 값 자체가 아니라 "있다/없다"만 담습니다.
       DRIVE_ENABLED: ${{ secrets.RCLONE_CONFIG != '' }}
       # 드라이브 안의 저장 폴더 (rclone 원격 이름:폴더)
-      DRIVE_ROOT: "gdrive:DL-RCIS"
+      DRIVE_ROOT: "gdrive:scholar_database"
+      # 예전 폴더 이름. 이 폴더가 남아 있고 새 폴더가 없으면 이름을 바꿔 이어 씁니다.
+      DRIVE_LEGACY_ROOT: "gdrive:DL-RCIS"
 
     steps:
       - uses: actions/checkout@v4
@@ -88,11 +90,11 @@ jobs:
 
       # ----------------------------------------------------------------
       # 구글 드라이브 (선택) — 수집 이력의 기준 저장소
-      #   DL-RCIS/library/      주제별 원문
-      #   DL-RCIS/manifests/    일자별 수집 목록
-      #   DL-RCIS/summaries/    요약
-      #   DL-RCIS/수집목록.xlsx  누적 목록
-      #   DL-RCIS/_state/       수집 이력 DB (다음 실행이 이어받음)
+      #   scholar_database/library/      주제별 원문
+      #   scholar_database/manifests/    일자별 수집 목록
+      #   scholar_database/summaries/    요약
+      #   scholar_database/수집목록.xlsx  누적 목록
+      #   scholar_database/_state/       수집 이력 DB (다음 실행이 이어받음)
       # ----------------------------------------------------------------
       - name: 구글 드라이브 연결
         if: env.DRIVE_ENABLED == 'true'
@@ -106,6 +108,18 @@ jobs:
           chmod 600 ~/.config/rclone/rclone.conf
           # 연결이 안 되면 여기서 멈춥니다. 이력 없이 수집하면 이미 알린 자료를
           # 다시 알리게 되고, 결과도 올릴 수 없습니다.
+          # 폴더 이름을 바꾼 경우: 예전 폴더를 새 이름으로 옮겨 이력과 원문을 그대로 이어 씁니다.
+          if [ -n "${DRIVE_LEGACY_ROOT:-}" ] && [ "$DRIVE_LEGACY_ROOT" != "$DRIVE_ROOT" ]; then
+            if rclone lsd "$DRIVE_LEGACY_ROOT" >/dev/null 2>&1; then
+              if rclone lsd "$DRIVE_ROOT" >/dev/null 2>&1; then
+                echo "::warning::드라이브에 예전 폴더와 새 폴더가 모두 있습니다. 새 폴더만 사용합니다."
+              else
+                rclone moveto "$DRIVE_LEGACY_ROOT" "$DRIVE_ROOT" >/dev/null 2>&1 || {
+                  echo "::error::드라이브 폴더 이름을 바꾸지 못했습니다."; exit 1; }
+                echo "드라이브 폴더 이름을 바꿨습니다: $DRIVE_LEGACY_ROOT → $DRIVE_ROOT"
+              fi
+            fi
+          fi
           rclone mkdir "$DRIVE_ROOT" >/dev/null 2>&1 || true
           rclone lsd "$DRIVE_ROOT" >/dev/null 2>&1 || {
             echo "::error::구글 드라이브에 연결하지 못했습니다. Secrets 의 RCLONE_CONFIG 를 확인하세요."
