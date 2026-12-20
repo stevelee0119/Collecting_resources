@@ -115,7 +115,7 @@ class StubConnector(SourceConnector):
             title_ko=item.get("title_ko", ""),
             authors=["Hong Gildong"],
             publisher="테스트 기관",
-            publication_date=date(2026, 8, 1),
+            publication_date=item.get("published", date(2026, 8, 1)),
             source_modified_date=date(2026, 8, 1),
             doi=item.get("doi", ""),
             official_identifier=item["id"],
@@ -372,6 +372,7 @@ def test_dry_run_does_not_write_files(stub_registry, repo, server, project: Path
 def test_low_relevance_resource_is_link_only(stub_registry, repo, server):
     """중요도가 낮으면 원문을 받지 않고 링크만 보존합니다 (§6.3 3차 필터)."""
     stub_registry.app.raw["run"]["download_relevance_threshold"] = 99
+    stub_registry.app.raw.setdefault("discovery", {})["relevance_gate"] = False
     report = run_pipeline(
         stub_registry,
         repo,
@@ -413,6 +414,7 @@ def test_multi_topic_resource_goes_to_shared_folder(stub_registry, repo, server)
 
 def test_unclassifiable_goes_to_review_folder(stub_registry, repo, server):
     """분류 신뢰도가 낮으면 99_미분류_검토필요 로 보냅니다 (§12.1)."""
+    stub_registry.app.raw.setdefault("discovery", {})["relevance_gate"] = False
     report = run_pipeline(
         stub_registry,
         repo,
@@ -506,3 +508,80 @@ def test_endpoint_not_configured_is_skipped_not_crawled(settings, repo, monkeypa
         report = pipeline.run(RunType.BACKFILL, since=date(2026, 1, 1), until=date(2026, 12, 31))
 
     assert report.sources[0].error_code == "ENDPOINT_NOT_CONFIGURED"
+
+
+def test_irrelevant_search_result_is_not_stored(stub_registry, repo, server):
+    """질의어도 없고 분류도 안 되는 검색 결과는 저장하지 않습니다."""
+    report = run_pipeline(
+        stub_registry,
+        repo,
+        [{
+            "id": "stub:20",
+            "title": "LiF-rich alloy-doped SEI for lithium metal batteries",
+            "landing": f"{server}/paper.pdf",
+            "download": f"{server}/paper.pdf",
+            "abstract": "Battery chemistry.",
+        }],
+    )
+    assert report.resources == []
+    assert report.sources[0].irrelevant == 1
+    assert repo.counts()["resources"] == 0
+    assert report.status == "SUCCEEDED"
+
+
+def test_unclassified_result_containing_the_query_term_is_kept(stub_registry, repo, server):
+    """분류는 안 됐어도 질의어가 실제로 들어 있으면 검토 폴더로 남깁니다."""
+    from src.connectors import CONNECTOR_REGISTRY
+
+    connector = CONNECTOR_REGISTRY["stub"]
+    with Pipeline(stub_registry, repo) as pipeline:
+        query = pipeline._connector_for(stub_registry.sources.get("stub")).prepare_queries()[0]
+    term = (query.original_terms + query.expanded_terms)[0]
+    report = run_pipeline(
+        stub_registry,
+        repo,
+        [{
+            "id": "stub:21",
+            "title": f"Gardening notes mentioning {term} in passing",
+            "landing": f"{server}/paper.pdf",
+            "download": f"{server}/paper.pdf",
+            "abstract": "정원 가꾸기.",
+        }],
+    )
+    assert connector is not None
+    assert len(report.resources) == 1
+
+
+def test_old_publications_are_not_collected_in_regular_runs(stub_registry, repo, server):
+    """정기 실행은 실행일 기준 31일 안에 발행된 자료만 다룹니다."""
+    StubConnector.items = [
+        {
+            "id": "stub:30", "title": "Military court evidence study (old)",
+            "abstract": "군사법원 증거능력", "published": date(2023, 5, 17),
+            "landing": f"{server}/paper.pdf", "download": f"{server}/paper.pdf",
+        },
+        {
+            "id": "stub:31", "title": "Military court evidence study (recent)",
+            "abstract": "군사법원 증거능력", "published": date(2026, 12, 10),
+            "landing": f"{server}/paper.pdf", "download": f"{server}/paper.pdf",
+        },
+    ]
+    with Pipeline(stub_registry, repo) as pipeline:
+        report = pipeline.run(
+            RunType.DAILY_INCREMENTAL, since=date(2026, 12, 17), until=date(2026, 12, 20)
+        )
+
+    assert [r.official_identifier for r in report.resources] == ["stub:31"]
+    assert report.sources[0].stale == 1
+    assert report.status.startswith("SUCCEEDED") or report.status == "SUCCEEDED"
+
+
+def test_backfill_keeps_old_publications(stub_registry, repo, server):
+    StubConnector.items = [{
+        "id": "stub:32", "title": "Military court evidence study (old)",
+        "abstract": "군사법원 증거능력", "published": date(2023, 5, 17),
+        "landing": f"{server}/paper.pdf", "download": f"{server}/paper.pdf",
+    }]
+    with Pipeline(stub_registry, repo) as pipeline:
+        report = pipeline.run(RunType.BACKFILL, since=date(2023, 1, 1), until=date(2026, 12, 20))
+    assert len(report.resources) == 1
