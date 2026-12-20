@@ -61,25 +61,27 @@ def any_term_in_text(terms: Iterable[str], text: str) -> bool:
 
 
 def is_stale(published: date | None, registered: date | None, cutoff: date) -> bool:
-    """발행일이 기준일(`cutoff`)보다 이전인 자료인지 판정합니다.
+    """기준일(`cutoff`)보다 오래된 자료인지 판정합니다.
+
+    발행일과 등록일이 둘 다 있으면 **둘 중 늦은 날짜**가 기준 기간 안에 있어야 합니다
+    (2026-12-20 운영자 기준). 하나만 있으면 그 날짜로 판정하고, 둘 다 모르면 버리지 않습니다.
 
     서지 DB 의 발행일은 연도만, 또는 연·월만 있는 경우가 많고 그때는 1월 1일·매월 1일로
-    채워져 들어옵니다. 그런 날짜를 그대로 비교하면 이번 달 자료를 과거 자료로 잘못 버리므로
-    정밀도를 추정해 보수적으로 판정합니다.
+    채워져 들어옵니다. 그대로 비교하면 이번 달 자료를 과거 자료로 잘못 버리므로:
 
-    - 발행일을 모르면 버리지 않습니다.
-    - 일자까지 있는 날짜: 그대로 비교
-    - 매월 1일(월 단위로 추정): 그 달의 말일로 비교
-    - 1월 1일(연 단위로 추정): 그 해의 말일로 비교하되, 소스 등록일이 기준일보다
-      이전이면 과거 자료로 봅니다.
+    - 매월 1일(월 단위로 추정): 그 달의 말일로 봅니다.
+    - 1월 1일(연 단위로 추정): 등록일이 없을 때만 그 해의 말일로 봅니다.
+      등록일이 있으면 등록일이 더 정확하므로 추정하지 않습니다.
     """
-    if published is None:
+    latest_published = published
+    if published is not None and published.day == 1:
+        if published.month == 1:
+            if registered is None:
+                latest_published = date(published.year, 12, 31)
+        else:
+            last_day = calendar.monthrange(published.year, published.month)[1]
+            latest_published = date(published.year, published.month, last_day)
+    known = [d for d in (latest_published, registered) if d is not None]
+    if not known:
         return False
-    if published.month == 1 and published.day == 1:
-        if date(published.year, 12, 31) < cutoff:
-            return True
-        return registered is not None and registered < cutoff
-    if published.day == 1:
-        last_day = calendar.monthrange(published.year, published.month)[1]
-        return date(published.year, published.month, last_day) < cutoff
-    return published < cutoff
+    return max(known) < cutoff

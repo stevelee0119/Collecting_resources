@@ -24,13 +24,11 @@ COLUMNS = [
     "수집일",
     "상태",
     "제목",
-    "원문제목",
     "저자",
     "발행기관",
     "학술지_시리즈",
     "발행일",
     "등록일",
-    "수정일",
     "출처",
     "문서유형",
     "주제",
@@ -64,16 +62,12 @@ def to_row(resource: Resource) -> dict[str, Any]:
         "수집일": collected.isoformat(),
         "상태": resource.status.value,
         "제목": resource.best_title(),
-        "원문제목": resource.title_original,
         "저자": ", ".join(resource.authors),
         "발행기관": resource.publisher,
         "학술지_시리즈": resource.journal_or_series,
         "발행일": resource.publication_date.isoformat() if resource.publication_date else "",
         "등록일": resource.source_registered_date.isoformat()
         if resource.source_registered_date
-        else "",
-        "수정일": resource.source_modified_date.isoformat()
-        if resource.source_modified_date
         else "",
         "출처": resource.source_id,
         "문서유형": resource.document_type,

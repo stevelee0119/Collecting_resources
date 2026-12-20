@@ -24,12 +24,10 @@ MANIFEST_COLUMNS = [
     "수집일",
     "신규수정구분",
     "제목",
-    "원문제목",
     "출처",
     "발행기관",
     "발행일",
     "등록일",
-    "수정일",
     "문서유형",
     "주제",
     "원문저장여부",
@@ -103,15 +101,11 @@ class ManifestWriter:
             "수집일": collected_on.isoformat(),
             "신규수정구분": resource.status.value,
             "제목": resource.best_title(),
-            "원문제목": resource.title_original,
             "출처": resource.source_id,
             "발행기관": resource.publisher,
             "발행일": resource.publication_date.isoformat() if resource.publication_date else "",
             "등록일": resource.source_registered_date.isoformat()
             if resource.source_registered_date
-            else "",
-            "수정일": resource.source_modified_date.isoformat()
-            if resource.source_modified_date
             else "",
             "문서유형": resource.document_type,
             "주제": resource.topic_primary,

@@ -139,7 +139,21 @@ def test_year_precision_date_uses_registration_date():
     assert not is_stale(date(2026, 1, 1), None, CUTOFF)
     assert not is_stale(date(2026, 1, 1), date(2026, 12, 15), CUTOFF)
     assert is_stale(date(2026, 1, 1), date(2026, 1, 20), CUTOFF)   # 실제로 연초에 등록된 자료
-    assert is_stale(date(2023, 1, 1), date(2026, 12, 15), CUTOFF)  # 지난 해는 무조건 과거
+    assert is_stale(date(2023, 1, 1), None, CUTOFF)                # 지난 해 자료
+
+
+def test_later_of_publication_and_registration_decides():
+    """발행일과 등록일이 둘 다 있으면 늦은 날짜가 기간 안에 있어야 합니다."""
+    # 오래전에 발행되고 오래전에 등록된 자료 (1986년 논문 등)
+    assert is_stale(date(1986, 6, 1), date(2002, 7, 26), CUTOFF)
+    assert is_stale(date(2025, 3, 10), date(2026, 10, 30), CUTOFF)
+    # 발행은 조금 전이지만 이번 기간에 등록된 자료
+    assert not is_stale(date(2026, 9, 30), date(2026, 12, 15), CUTOFF)
+    # 등록이 먼저 되고 이번 기간에 발행된 자료
+    assert not is_stale(date(2026, 12, 10), date(2026, 10, 1), CUTOFF)
+    # 등록일만 아는 자료
+    assert not is_stale(None, date(2026, 12, 1), CUTOFF)
+    assert is_stale(None, date(2026, 10, 1), CUTOFF)
 
 
 def test_bad_age_setting_falls_back_to_default():

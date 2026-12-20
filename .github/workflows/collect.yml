@@ -38,6 +38,10 @@ on:
         description: "탐색만 (다운로드·저장 없음)"
         type: boolean
         default: false
+      reset:
+        description: "초기화 후 실행 — 드라이브의 원문·목록·수집 이력을 휴지통으로 옮기고 처음부터 수집"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -81,6 +85,7 @@ jobs:
       # 캐시는 저장소 밖으로 공개되지 않습니다. 7일간 한 번도 쓰이지 않으면
       # GitHub 가 삭제하며, 그 경우 다음 실행이 초기 백필부터 다시 시작합니다.
       - name: 이전 수집 상태 복원
+        if: inputs.reset != true
         uses: actions/cache/restore@v4
         with:
           path: data
@@ -127,8 +132,24 @@ jobs:
           }
           echo "구글 드라이브 연결 확인: $DRIVE_ROOT"
 
+      # 수동 실행에서 "초기화 후 실행"을 켠 경우에만 동작합니다.
+      # 드라이브 폴더의 내용을 휴지통으로 옮깁니다 (구글 드라이브 휴지통에서 30일간 복구 가능).
+      - name: 드라이브 초기화
+        if: env.DRIVE_ENABLED == 'true' && inputs.reset == true && inputs.dry_run != true
+        run: |
+          set -euo pipefail
+          before="$(rclone size "$DRIVE_ROOT" 2>/dev/null | sed -n '1,2p' | tr '\n' ' ')"
+          echo "초기화 전: $before"
+          rclone purge "$DRIVE_ROOT" --drive-use-trash=true >/dev/null 2>&1 || {
+            echo "::error::드라이브 폴더를 비우지 못했습니다."; exit 1; }
+          rclone mkdir "$DRIVE_ROOT" >/dev/null 2>&1
+          left="$(rclone lsf "$DRIVE_ROOT" 2>/dev/null | wc -l)"
+          [ "$left" -eq 0 ] || { echo "::error::드라이브 폴더에 항목이 남아 있습니다 ($left개)."; exit 1; }
+          rm -rf data/metadata data/library data/manifests data/summaries
+          echo "드라이브 폴더를 비웠습니다 (휴지통으로 이동): $DRIVE_ROOT"
+
       - name: 드라이브에서 수집 이력 받기
-        if: env.DRIVE_ENABLED == 'true'
+        if: env.DRIVE_ENABLED == 'true' && inputs.reset != true
         run: |
           set -euo pipefail
           # 목록 조회가 실패하면(일시 장애 등) "이력 없음"으로 오인하지 않고 멈춥니다.
