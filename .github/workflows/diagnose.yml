@@ -1,0 +1,33 @@
+name: 소스 진단
+
+# 국내 공공 API 의 실제 응답 형태를 확인하는 진단 도구입니다.
+# 수집·저장·알림은 하지 않고, 요청 주소와 인증값도 출력하지 않습니다.
+on:
+  workflow_dispatch:
+  # [임시] 브랜치에서 진단을 돌리기 위한 트리거. 병합 전에 제거합니다.
+  push:
+    branches: ["fix/domestic-sources"]
+    paths: ["scripts/diagnose_sources.py", ".github/workflows/diagnose.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  diagnose:
+    name: 응답 진단
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install httpx
+      - name: 진단
+        env:
+          TZ: Asia/Seoul
+          PYTHONUTF8: "1"
+          LAW_GO_KR_OC: ${{ secrets.LAW_GO_KR_OC }}
+          DATA_GO_KR_API_KEY: ${{ secrets.DATA_GO_KR_API_KEY }}
+          KCI_API_KEY: ${{ secrets.KCI_API_KEY }}
+        run: python scripts/diagnose_sources.py
