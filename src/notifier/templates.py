@@ -9,6 +9,7 @@ import html
 from datetime import date
 
 from ..models import PriorityLevel, Resource, RunReport, SummaryBasis
+from ..validators.license_validator import CONFIRMED_OA_LABELS
 
 PRIORITY_COLORS = {
     PriorityLevel.P1: ("#c62828", "#ffebee"),
@@ -152,6 +153,11 @@ def _render_card(index: int, resource: Resource) -> str:
         license_note = (
             '<div style="font-size:11.5px;color:#b71c1c;margin-top:6px;">'
             "⚠ 라이선스 불명확 — 외부 재배포 금지, 내부 열람용</div>"
+        )
+    elif resource.license in CONFIRMED_OA_LABELS:
+        license_note = (
+            '<div style="font-size:11.5px;color:#b71c1c;margin-top:6px;">'
+            "⚠ 오픈액세스 사본이나 재사용 라이선스 미확인 — 외부 재배포 금지, 내부 열람용</div>"
         )
 
     return f"""<div style="background:#ffffff;border:1px solid #e0e0e0;border-radius:8px;

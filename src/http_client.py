@@ -16,8 +16,10 @@ robots.txt 도 중복으로 읽으며, 동일한 요청이 두 번 나갈 수 �
 
 from __future__ import annotations
 
+import ipaddress
 import logging
 import re
+import socket
 import threading
 import time
 import urllib.robotparser
@@ -292,7 +294,9 @@ class PoliteClient:
         robots: RobotsCache | None = None,
         shared: SharedHostState | None = None,
         api_endpoints: Sequence[str] = (),
+        block_private_hosts: bool = False,
     ):
+        self.block_private_hosts = block_private_hosts
         self.user_agent = user_agent
         self.timeout = timeout
         self.download_timeout = download_timeout
@@ -316,7 +320,19 @@ class PoliteClient:
             follow_redirects=True,
             max_redirects=max_redirects,
             verify=verify_tls,
+            # 리디렉션으로 넘어가는 요청마다 다시 검사됩니다.
+            event_hooks={"request": [self._reject_private_host]} if block_private_hosts else None,
         )
+
+    def _reject_private_host(self, request: httpx.Request) -> None:
+        """메타데이터에 실린 주소가 내부망을 가리키면 요청하지 않습니다 (SSRF 방지).
+
+        원문 주소는 외부 서지 DB 에 누구나 등록할 수 있는 값이므로, 사설·루프백·링크로컬
+        주소(클라우드 메타데이터 주소 포함)로는 나가지 않게 합니다.
+        """
+        host = request.url.host
+        if not is_public_host(host):
+            raise httpx.RequestError(f"공개 주소가 아니어서 요청하지 않았습니다: {host}", request=request)
 
     # -- lifecycle ---------------------------------------------------------
     def close(self) -> None:
@@ -599,5 +615,27 @@ def build_client(
         backoff_max=float(app_config.get("http.backoff_max_seconds", 60.0)),
         max_redirects=int(app_config.get("http.max_redirects", 5)),
         verify_tls=bool(app_config.get("http.verify_tls", True)),
+        block_private_hosts=bool(app_config.get("http.block_private_addresses", True)),
         respect_robots=str(getattr(source, "robots_policy", "respect")) == "respect",
     )
+
+
+def is_public_host(host: str) -> bool:
+    """호스트가 공개 인터넷 주소로만 해석되는지 확인합니다. 해석에 실패하면 False."""
+    if not host:
+        return False
+    try:
+        infos = socket.getaddrinfo(host, None)
+    except OSError:
+        return False
+    addresses = {info[4][0].split("%")[0] for info in infos}
+    if not addresses:
+        return False
+    for raw in addresses:
+        try:
+            address = ipaddress.ip_address(raw)
+        except ValueError:
+            return False
+        if not address.is_global:
+            return False
+    return True

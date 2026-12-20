@@ -3,7 +3,7 @@
 > 이 문서는 `config/sources.yaml` 에서 **자동 생성**됩니다.
 > 수정하려면 `config/sources.yaml` 을 고친 뒤 `python main.py api-guide` 를 다시 실행하십시오.
 >
-> - 생성일: 2026-08-24
+> - 생성일: 2026-12-21
 > - Source Registry 버전: `2026.08.22-1`
 > - 대상 소스: 전체 22개 (사전 발급·승인 필요 15개)
 
@@ -29,7 +29,7 @@
 
 - (없음)
 
-**⬜ 추가 조치 필요 (16건)**
+**⬜ 추가 조치 필요 (15건)**
 
 - KCI 한국학술지인용색인 (`kci` / OPEN_API) — 발급 후 `.env` 에 `KCI_API_KEY` 설정
 - NKIS 국가정책연구포털 (`nkis` / OPEN_API) — 발급 후 `.env` 에 `NKIS_API_KEY` 설정
@@ -45,7 +45,6 @@
 - 국가인권위원회 (`humanrights` / OPEN_API) — 발급 후 `.env` 에 `LAW_GO_KR_OC` 설정
 - 한국국방연구원 (KIDA) (`kida` / RSS) — 공식 문서(https://kida.re.kr/frt/contents/frtContents.do?sidx=2127&depth=3)에서 상세주소를 확인해 `config/sources.yaml` 의 `endpoint` 에 입력
 - OpenAlex (`openalex` / OPEN_API) — 발급 후 `.env` 에 `OPENALEX_API_KEY` 설정
-- CORE (`core` / OPEN_API) — 발급 후 `.env` 에 `CORE_API_KEY` 설정
 - Unpaywall (`unpaywall` / OPEN_API) — 발급 후 `.env` 에 `CONTACT_EMAIL` 설정
 
 **➖ 자동수집 대상 아님 (2건)** — 조치 불필요
@@ -53,9 +52,10 @@
 - RISS 학술연구정보서비스 (`riss` / OPEN_API)
 - SSRN (`ssrn` / NONE)
 
-**⛔ 수집 대상 제외 (1건)** — 운영 판단으로 제외, 조치 불필요
+**⛔ 수집 대상 제외 (2건)** — 운영 판단으로 제외, 조치 불필요
 
 - ScienceON (KISTI) (`scienceon` / OPEN_API)
+- CORE (`core` / OPEN_API)
 
 ### 상태 표시의 의미
 
@@ -120,7 +120,7 @@ Secrets 이름을 이와 동일하게 맞추면 워크플로에서 그대로 매
 | `CONTACT_EMAIL` | Crossref OPEN_API | 선택 (있으면 쿼터·속도 유리) |
 | `OPENALEX_API_KEY` | OpenAlex OPEN_API | ✅ 필수 |
 | `SEMANTIC_SCHOLAR_API_KEY` | Semantic Scholar OPEN_API | 선택 (있으면 쿼터·속도 유리) |
-| `CORE_API_KEY` | CORE OPEN_API | ✅ 필수 |
+| `CORE_API_KEY` | CORE OPEN_API | ⛔ 불필요 (수집 대상 제외) |
 | `DOAJ_API_KEY` | DOAJ OPEN_API | 선택 (있으면 쿼터·속도 유리) |
 | `ZENODO_API_KEY` | Zenodo OPEN_API | 선택 (있으면 쿼터·속도 유리) |
 | `DLRCIS_SENDER_EMAIL` | 브리핑 발신 주소 | ✅ 알림 사용 시 필수 |
@@ -206,7 +206,7 @@ API 발급·인증 방식은 변경될 수 있습니다. **Connector 를 실제�
 | 국가인권위원회 (`humanrights`) | OPEN_API / API Key 필요 | `LAW_GO_KR_OC` | ⬜ 조치 필요 | 발급 후 `.env` 에 `LAW_GO_KR_OC` 설정 |
 | OpenAlex (`openalex`) | OPEN_API / API Key 필요 | `OPENALEX_API_KEY` | ⬜ 조치 필요 | 발급 후 `.env` 에 `OPENALEX_API_KEY` 설정 |
 | Semantic Scholar (`semantic_scholar`) | OPEN_API / API Key 필요 | `SEMANTIC_SCHOLAR_API_KEY` | ✅ 완료 | 별도 발급 없이 사용 가능 |
-| CORE (`core`) | OPEN_API / API Key 필요 | `CORE_API_KEY` | ⬜ 조치 필요 | 발급 후 `.env` 에 `CORE_API_KEY` 설정 |
+| CORE (`core`) | OPEN_API / API Key 필요 | `CORE_API_KEY` | ⛔ 제외 | 수집 대상에서 제외된 소스입니다. 인증정보를 등록할 필요가 없습니다. |
 | Unpaywall (`unpaywall`) | OPEN_API / 불필요 | `CONTACT_EMAIL` | ⬜ 조치 필요 | 발급 후 `.env` 에 `CONTACT_EMAIL` 설정 |
 | Zenodo (`zenodo`) | OPEN_API / API Key 필요 | `ZENODO_API_KEY` | ✅ 완료 | 별도 발급 없이 사용 가능 |
 
@@ -397,7 +397,7 @@ API 발급·인증 방식은 변경될 수 있습니다. **Connector 를 실제�
 
 - **조치 현황: ⬜ 조치 필요** — 발급 후 `.env` 에 `DATA_GO_KR_API_KEY` 설정
 - **OPEN_API** — 인증: API Key 필요 / 사전 발급 필요: 예 / 환경변수: `DATA_GO_KR_API_KEY` / 확인상태: `VERIFIED`
-  - 확인근거: https://www.data.go.kr/data/15080254/openapi.do (2026-08-22, 공식 문서 검색결과 기준)
+  - 확인근거: https://www.data.go.kr/data/15080254/openapi.do (2026-12-19, 공식 문서 검색결과 기준)
 
 | 항목 | 내용 |
 | --- | --- |
@@ -485,7 +485,7 @@ API 발급·인증 방식은 변경될 수 있습니다. **Connector 를 실제�
 **설정된 엔드포인트**
   - `https://open.assembly.go.kr/portal/openapi/nvkfeqbsacvlzjmea`
 
-**수집 정책**: `download_policy: manual_review` / `robots_policy: respect` / `rate_limit_rps: 0.5`
+**수집 정책**: `download_policy: allowed` / `robots_policy: respect` / `rate_limit_rps: 0.5`
 
 ---
 
@@ -517,7 +517,7 @@ API 발급·인증 방식은 변경될 수 있습니다. **Connector 를 실제�
 **설정된 엔드포인트**
   - (미설정)
 
-**수집 정책**: `download_policy: manual_review` / `robots_policy: respect` / `rate_limit_rps: 0.3`
+**수집 정책**: `download_policy: allowed` / `robots_policy: respect` / `rate_limit_rps: 0.3`
 
 > ⚠ **구현 직전 재확인 필요** — 아래 접근방식은 공식 문서로 확정되지 않았습니다: RSS
 
@@ -551,7 +551,7 @@ API 발급·인증 방식은 변경될 수 있습니다. **Connector 를 실제�
 **설정된 엔드포인트**
   - (미설정)
 
-**수집 정책**: `download_policy: manual_review` / `robots_policy: respect` / `rate_limit_rps: 0.3`
+**수집 정책**: `download_policy: allowed` / `robots_policy: respect` / `rate_limit_rps: 0.3`
 
 > ⚠ **구현 직전 재확인 필요** — 아래 접근방식은 공식 문서로 확정되지 않았습니다: RSS
 
@@ -588,7 +588,7 @@ API 발급·인증 방식은 변경될 수 있습니다. **Connector 를 실제�
 **설정된 엔드포인트**
   - (미설정)
 
-**수집 정책**: `download_policy: manual_review` / `robots_policy: respect` / `rate_limit_rps: 0.3`
+**수집 정책**: `download_policy: allowed` / `robots_policy: respect` / `rate_limit_rps: 0.3`
 
 > ⚠ **구현 직전 재확인 필요** — 아래 접근방식은 공식 문서로 확정되지 않았습니다: RSS, OPEN_API
 
@@ -659,7 +659,7 @@ API 발급·인증 방식은 변경될 수 있습니다. **Connector 를 실제�
 **설정된 엔드포인트**
   - (미설정)
 
-**수집 정책**: `download_policy: manual_review` / `robots_policy: respect` / `rate_limit_rps: 0.3`
+**수집 정책**: `download_policy: allowed` / `robots_policy: respect` / `rate_limit_rps: 0.3`
 
 > ⚠ **구현 직전 재확인 필요** — 아래 접근방식은 공식 문서로 확정되지 않았습니다: RSS
 
@@ -693,7 +693,7 @@ API 발급·인증 방식은 변경될 수 있습니다. **Connector 를 실제�
 **설정된 엔드포인트**
   - `https://api.crossref.org/works`
 
-**수집 정책**: `download_policy: link_only` / `robots_policy: respect` / `rate_limit_rps: 1.0`
+**수집 정책**: `download_policy: oa_only` / `robots_policy: respect` / `rate_limit_rps: 1.0`
 
 ---
 
@@ -763,7 +763,7 @@ API 발급·인증 방식은 변경될 수 있습니다. **Connector 를 실제�
 
 ### CORE (`core`)
 
-- **조치 현황: ⬜ 조치 필요** — 발급 후 `.env` 에 `CORE_API_KEY` 설정
+- **조치 현황: ⛔ 제외** — 수집 대상에서 제외된 소스입니다. 인증정보를 등록할 필요가 없습니다.
 - **OPEN_API** — 인증: API Key 필요 / 사전 발급 필요: 예 / 환경변수: `CORE_API_KEY` / 확인상태: `VERIFIED`
   - 확인근거: https://core.ac.uk/services/api (2026-08-22, 공식 문서 검색결과 기준)
 
@@ -977,7 +977,7 @@ PRD §15.4 는 SMTP 앱 비밀번호보다 **Gmail API + OAuth 2.0** 을 우선 
 | 13. 동작 확인 | `python main.py run --daily --source arxiv` 후 수신함 확인 |
 | 14. 키 갱신·회수 | Google Cloud Console → 사용자 인증 정보에서 클라이언트 폐기, 계정 보안 설정에서 액세스 권한 철회 |
 | 15. 주의사항 | `client_secret.json` 과 토큰 파일을 Git 에 커밋하지 마십시오. |
-| 16. 공식 문서 확인일 | `2026-08-24` |
+| 16. 공식 문서 확인일 | `2026-12-21` |
 
 `config/config.yaml` 에서 `notification.email.transport: "gmail_api"` 로 설정합니다.
 
@@ -1018,7 +1018,7 @@ PRD §15.4 는 SMTP 앱 비밀번호보다 **Gmail API + OAuth 2.0** 을 우선 
 | `CONTACT_EMAIL` | Crossref OPEN_API 인증 | 선택 |
 | `OPENALEX_API_KEY` | OpenAlex OPEN_API 인증 | 필수 |
 | `SEMANTIC_SCHOLAR_API_KEY` | Semantic Scholar OPEN_API 인증 | 선택 |
-| `CORE_API_KEY` | CORE OPEN_API 인증 | 필수 |
+| `CORE_API_KEY` | CORE OPEN_API 인증 | 불필요 (수집 대상 제외) |
 | `DOAJ_API_KEY` | DOAJ OPEN_API 인증 | 선택 |
 | `ZENODO_API_KEY` | Zenodo OPEN_API 인증 | 선택 |
 | `DLRCIS_SENDER_EMAIL` | 브리핑 발신 주소 | 필수 |
@@ -1092,4 +1092,4 @@ jobs:
 > 저작권·라이선스를 검토한 뒤 보관 위치를 직접 정하십시오.
 
 
-> 마지막 생성: 2026-08-24 · `python main.py api-guide` 로 재생성할 수 있습니다.
+> 마지막 생성: 2026-12-21 · `python main.py api-guide` 로 재생성할 수 있습니다.

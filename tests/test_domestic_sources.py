@@ -349,3 +349,49 @@ def test_download_policy_follows_the_operator_rule():
     # 이용허락 표시가 없어도 공개 다운로드를 허용하는 소스의 자료는 받을 수 있어야 합니다.
     assert LicenseValidator().assess("", source_download_policy="allowed").is_open is True
     assert LicenseValidator().assess("", source_download_policy="oa_only").is_open is False
+
+
+def test_confirmed_open_access_copies_are_downloadable():
+    """색인이 오픈액세스 사본임을 확인해 준 자료는 라이선스 이름이 없어도 받습니다."""
+    from src.validators.license_validator import LicenseValidator
+
+    validator = LicenseValidator()
+    for label in ("오픈액세스 PDF 확인", "오픈액세스(라이선스 미표기)", "DOAJ 등재 오픈액세스"):
+        assessment = validator.assess(label, source_download_policy="oa_only")
+        assert assessment.is_open is True
+        assert assessment.redistributable is False
+    # 낱말이 들어 있다는 것만으로는 공개로 보지 않습니다.
+    for text in ("오픈액세스 아님", "오픈액세스 여부 미확인", "https://example.org/오픈액세스-약관", "All rights reserved"):
+        assert validator.assess(text, source_download_policy="oa_only").is_open is False
+    assert validator.assess("cc-by", source_download_policy="oa_only").redistributable is True
+
+
+def test_crossref_finds_an_open_licence_listed_after_a_publisher_one():
+    from src.connectors.crossref import _license_of
+
+    item = {"license": [
+        {"URL": "https://www.elsevier.com/tdm/userlicense/1.0/"},
+        {"URL": "https://creativecommons.org/licenses/by/4.0/"},
+    ]}
+    assert _license_of(item) == ("https://creativecommons.org/licenses/by/4.0/", True)
+    assert _license_of({"license": [{"URL": "https://www.elsevier.com/tdm/userlicense/1.0/"}]}) == (
+        "https://www.elsevier.com/tdm/userlicense/1.0/", False)
+    assert _license_of({}) == ("", False)
+
+
+def test_requests_to_private_addresses_are_refused():
+    import httpx
+    import pytest
+    from src.http_client import PoliteClient, is_public_host
+
+    for host in ("127.0.0.1", "localhost", "169.254.169.254", "10.0.0.5", "192.168.0.1", "::1", ""):
+        assert is_public_host(host) is False
+    assert is_public_host("8.8.8.8") is True
+
+    client = PoliteClient(user_agent="t/1.0", rate_limit_rps=0, respect_robots=False,
+                          max_retries=0, block_private_hosts=True)
+    try:
+        with pytest.raises(httpx.RequestError):
+            client._client.get("http://169.254.169.254/latest/meta-data/")
+    finally:
+        client.close()

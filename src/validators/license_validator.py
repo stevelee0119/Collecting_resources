@@ -26,6 +26,16 @@ OPEN_LICENSE_MARKERS = (
     "apache-2.0",
 )
 
+#: 라이선스 이름은 없지만 색인이 "오픈액세스 사본"임을 확인해 준 경우 Connector 가 붙이는 표지.
+#: 권리 문구 안에 '오픈액세스'라는 낱말이 들어 있다는 것만으로는 공개로 보지 않도록
+#: (예: "오픈액세스 아님") 정확히 이 표지와 같을 때만 인정합니다.
+CONFIRMED_OA_LABELS = frozenset({
+    "오픈액세스 PDF 확인",           # Semantic Scholar: isOpenAccess + openAccessPdf
+    "오픈액세스(라이선스 미표기)",    # Unpaywall: best_oa_location, 라이선스 없음
+    "DOAJ 등재 오픈액세스",          # DOAJ
+    "CORE 오픈액세스",               # CORE
+})
+
 #: 공공누리 유형 (제1유형만 상업적 이용까지 자유)
 KOGL_MARKERS = ("공공누리", "kogl", "제1유형", "제2유형", "제3유형", "제4유형")
 
@@ -71,6 +81,15 @@ class LicenseValidator:
                 # CC-BY-NC/ND 계열은 내부 보관은 되지만 재배포 조건이 붙습니다.
                 redistributable="-nd" not in lowered and "noderiv" not in lowered,
                 note="오픈 라이선스 확인",
+            )
+
+        if text in CONFIRMED_OA_LABELS:
+            return LicenseAssessment(
+                license_name=text,
+                is_open=True,
+                # 재사용 조건은 알 수 없으므로 내부 열람용으로만 둡니다.
+                redistributable=False,
+                note="오픈액세스 사본 확인 (재사용 라이선스 미확인)",
             )
 
         if any(marker in lowered for marker in KOGL_MARKERS):
