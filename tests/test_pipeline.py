@@ -415,6 +415,8 @@ def test_multi_topic_resource_goes_to_shared_folder(stub_registry, repo, server)
 def test_unclassifiable_goes_to_review_folder(stub_registry, repo, server):
     """분류 신뢰도가 낮으면 99_미분류_검토필요 로 보냅니다 (§12.1)."""
     stub_registry.app.raw.setdefault("discovery", {})["relevance_gate"] = False
+    # 원문을 받으면 본문 내용으로 다시 분류되므로, 메타데이터만으로 판정하게 합니다.
+    stub_registry.app.raw["run"]["download_relevance_threshold"] = 99
     report = run_pipeline(
         stub_registry,
         repo,

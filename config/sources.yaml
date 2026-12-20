@@ -57,6 +57,7 @@ sources:
         verified_method: web_search
       # 공식 활용방법 페이지의 예시 URL 기준:
       # openApiSearch.kci?apiCode=articleSearch&key=...&title=...&author=...&pubiYr=...
+      # (2026-12-20 실측: pubiYr 는 결과를 거르지 않음. sortNm=pubiYr&sortDir=desc 로 최신순 조회)
       - type: OPEN_API
         auth_type: API_KEY
         credential_required: true
@@ -78,7 +79,9 @@ sources:
     rate_limit_rps: 0.5
     lookback_days: 3
     oai_metadata_prefix: "oai_dc"
-    notes: "OAI-PMH 는 키 없이 사용할 수 있는 공개 메타데이터 경로로 우선 검토(§4.2 A)."
+    notes: >-
+      API Key 가 있으면 Open API(제목 검색)를 쓰고, 없으면 OAI-PMH 로 넘어갑니다.
+      OAI-PMH 는 검색을 지원하지 않아 건수 상한 안에서 전체의 극히 일부만 보게 됩니다.
 
   - source_id: riss
     name: "RISS 학술연구정보서비스"
@@ -291,12 +294,21 @@ sources:
     download_policy: allowed
     rate_limit_rps: 0.5
     lookback_days: 3
+    # PRISM 은 보고서 공개일을 알려 주지 않고 연구 종료일만 줍니다. 보고서는 연구가 끝나고
+    # 몇 달 뒤에 올라오므로 31일 기준을 그대로 쓰면 거의 모든 보고서가 빠집니다.
+    # 이 소스만 "연구 종료 후 1년 이내"로 봅니다. 한 번 수집한 보고서는 다시 알리지 않습니다.
+    max_publication_age_days: 365
+    # 목록 조회 시 연구 시작일을 거슬러 올라갈 일수
+    prism_start_lookback_days: 730
     notes: >-
       공공데이터포털 인증키는 Encoding/Decoding 두 가지가 발급됩니다.
       [2026-12-19] 서비스 경로가 prism_v2 → prism_v3 로 바뀌었습니다. v2 는 키 없이 호출해도
       NO_OPENAPI_SERVICE_ERROR(12, 폐기)이고 v3 는 SERVICE_KEY_IS_NULL(20)로 응답합니다
-      (=경로는 유효). v3 의 요청인자·응답 필드명은 키가 없어 대조하지 못했으므로
-      키 발급 후 `python main.py doctor --probe` 로 확인하십시오.
+      (=경로는 유효).
+      [2026-12-20] v3 명세와 실제 응답을 확인해 Connector 를 다시 썼습니다. 목록은 검색어를
+      받지 않고 연구 시작일 범위(start_date~end_date)만 받으며, 보고서 파일 주소·초록·
+      연구 종료일은 상세(getResearchDetail_v3)에서만 나옵니다. 그래서 목록을 넉넉히 받아
+      과제명으로 고른 뒤 상세를 조회합니다 (src/connectors/prism.py 참고).
       응답 필드명은 데이터셋 상세페이지의 '출력결과' 표를 확인해 field_map 을 조정하십시오.
 
   - source_id: law_go_kr
@@ -337,6 +349,10 @@ sources:
     # 판례 목록 조회의 선고일자 범위 파라미터명
     law_date_param:
       prec: prncYd
+    # 검색 범위 (1=제목, 2=본문). 판례는 사건명에 주제어가 거의 없어 본문을 검색합니다
+    # (2026-12-20 실측: "군사법원" 사건명 0건 / 본문 773건).
+    law_search_scope:
+      prec: 2
     notes: >-
       OC 는 신청 시 부여되는 사용자 식별자입니다(API Key 는 아니지만 동일하게 .env 로 관리).
       동일 데이터가 공공데이터포털에도 등재되어 있습니다(예: 법제처_판례 목록 조회 15059269).
@@ -378,7 +394,9 @@ sources:
     robots_policy: respect
     terms_checked_at: "2026-08-23"
     last_policy_review_at: "2026-08-23"
-    download_policy: manual_review
+    # 공개 발간하는 공공기관 자료이므로 원문을 받습니다 (2026-12-20 운영자 방침:
+    # 정책상 불가능한 사이트만 링크로 남김).
+    download_policy: allowed
     rate_limit_rps: 0.5
     lookback_days: 7
     max_page_size: 100
@@ -449,7 +467,9 @@ sources:
     robots_policy: respect
     terms_checked_at: "2026-08-22"
     last_policy_review_at: "2026-08-22"
-    download_policy: manual_review
+    # 공개 발간하는 공공기관 자료이므로 원문을 받습니다 (2026-12-20 운영자 방침:
+    # 정책상 불가능한 사이트만 링크로 남김).
+    download_policy: allowed
     rate_limit_rps: 0.3
     lookback_days: 7
     notes: >-
@@ -485,7 +505,9 @@ sources:
     robots_policy: respect
     terms_checked_at: "2026-08-22"
     last_policy_review_at: "2026-08-22"
-    download_policy: manual_review
+    # 공개 발간하는 공공기관 자료이므로 원문을 받습니다 (2026-12-20 운영자 방침:
+    # 정책상 불가능한 사이트만 링크로 남김).
+    download_policy: allowed
     rate_limit_rps: 0.3
     lookback_days: 7
     notes: >-
@@ -533,7 +555,9 @@ sources:
     robots_policy: respect
     terms_checked_at: "2026-08-22"
     last_policy_review_at: "2026-08-22"
-    download_policy: manual_review
+    # 공개 발간하는 공공기관 자료이므로 원문을 받습니다 (2026-12-20 운영자 방침:
+    # 정책상 불가능한 사이트만 링크로 남김).
+    download_policy: allowed
     rate_limit_rps: 0.3
     lookback_days: 7
     notes: >-
@@ -626,7 +650,9 @@ sources:
     robots_policy: respect
     terms_checked_at: "2026-08-22"
     last_policy_review_at: "2026-08-22"
-    download_policy: manual_review
+    # 공개 발간하는 공공기관 자료이므로 원문을 받습니다 (2026-12-20 운영자 방침:
+    # 정책상 불가능한 사이트만 링크로 남김).
+    download_policy: allowed
     rate_limit_rps: 0.3
     lookback_days: 7
 

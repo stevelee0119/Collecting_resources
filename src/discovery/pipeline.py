@@ -151,6 +151,7 @@ class Pipeline:
             if max_age > 0 and run_type != RunType.BACKFILL
             else None
         )
+        self._window_until = window[1]
         report = RunReport(
             run_type=run_type,
             started_at=datetime.now(),
@@ -247,7 +248,7 @@ class Pipeline:
         try:
             connector.reset_query_stats()
             # 발행일 하한을 지원하는 소스가 검색 단계에서부터 과거 자료를 거르도록 알려 줍니다.
-            connector.publication_floor = getattr(self, "_publication_cutoff", None)
+            connector.publication_floor = self._cutoff_for(source)
             queries = connector.prepare_queries()
             raw_items = list(connector.discover(source_since, until, queries))
         except ConnectorError as exc:
@@ -426,7 +427,7 @@ class Pipeline:
         resource.source_id = source.source_id
 
         # 4') 발행일 확인 — 기준 기간보다 오래된 자료는 다루지 않습니다.
-        cutoff = getattr(self, "_publication_cutoff", None)
+        cutoff = self._cutoff_for(source)
         if cutoff and is_stale(resource.publication_date, resource.source_registered_date, cutoff):
             return ProcessOutcome(outcome="STALE")
 
@@ -734,6 +735,31 @@ class Pipeline:
     # ==================================================================
     # 준비 작업
     # ==================================================================
+
+    def _cutoff_for(self, source) -> date | None:
+        """이 소스에 적용할 발행일 하한.
+
+        기본은 `discovery.max_publication_age_days` 이고, 소스 설정에
+        `max_publication_age_days` 가 있으면 그 값을 씁니다. 발행일 대신 연구 종료일만
+        알려 주고 보고서는 몇 달 뒤에 올리는 소스(PRISM)에 필요합니다.
+        """
+        cutoff = getattr(self, "_publication_cutoff", None)
+        if cutoff is None:
+            return None
+        override = getattr(source, "max_publication_age_days", None)
+        if override is None:
+            return cutoff
+        try:
+            days = int(override)
+        except (TypeError, ValueError):
+            logger.warning("[%s] max_publication_age_days 값 %r 을(를) 읽을 수 없어 기본값을 씁니다.",
+                           source.source_id, override)
+            return cutoff
+        if days <= 0:
+            return None
+        until = getattr(self, "_window_until", None)
+        return until - timedelta(days=days) if until else cutoff
+
     def _resolve_window(
         self, run_type: RunType, since: date | None, until: date | None
     ) -> tuple[date, date]:

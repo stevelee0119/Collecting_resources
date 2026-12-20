@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import xml.etree.ElementTree as ET
 from collections.abc import Iterator, Sequence
 from datetime import date
@@ -48,20 +49,31 @@ class LawOpenApiConnector(SourceConnector):
         targets = list(getattr(self.config, "law_targets", None) or ["law"])
         emitted = 0
 
+        # 검색 범위(1=제목, 2=본문). 판례는 사건명에 주제어가 거의 없어 본문 검색이 필요합니다
+        # (2026-12-20 실측: "군사법원" 사건명 검색 0건, 본문 검색 773건).
+        search_scope = dict(getattr(self.config, "law_search_scope", None) or {})
+        seen: set[tuple[str, str]] = set()
+        # 발행일 하한보다 오래된 자료는 여기서 걸러, 건수 상한을 과거 자료가 채우지 않게 합니다.
+        floor = max(since, self.publication_floor) if self.publication_floor else since
+
         for target in targets:
             doc_type, _ = TARGET_META.get(target, ("기타", "법령명한글"))
-            for query in queries:
+            # `query` 는 불리언을 해석하지 않습니다. "A OR B" 를 보내면 그 문장 전체를 찾아
+            # 0건이 됩니다(2026-12-20 실측). 용어를 하나씩 보냅니다.
+            for query, term in self.iter_search_terms(queries):
                 if emitted >= self._limit():
                     return
                 params = {
                     "OC": oc or "",
                     "target": target,
                     "type": "XML",
-                    "query": query.query_string,
+                    "query": term,
                     "display": int(getattr(self.config, "law_display", self.DISPLAY)),
                     "page": 1,
                     "sort": "ddes",  # 최근 공포일 순
                 }
+                if scope := search_scope.get(target):
+                    params["search"] = int(scope)
                 # target 별 날짜범위 파라미터(예: 판례 prncYd)를 지원하면 함께 보냅니다.
                 date_params = getattr(self.config, "law_date_param", None) or {}
                 if date_param := date_params.get(target):
@@ -74,17 +86,22 @@ class LawOpenApiConnector(SourceConnector):
                     self.note_query_failed(exc)
                     logger.warning(
                         "[%s] 질의 실패 (target=%s): %s (질의: %.40s)",
-                        self.config.source_id, target, describe_http_error(exc), query.query_string,
+                        self.config.source_id, target, describe_http_error(exc), term,
                     )
                     continue
 
                 for record in records:
                     record["_target"] = target
                     record["_document_type"] = doc_type
-                    # 기간 필터 — 공포일/선고일 기준
+                    # 기간 필터 — 공포일/발령일/선고일/의결일 기준
                     key_date = _primary_date(record)
-                    if key_date and not (since <= key_date <= until):
+                    if key_date and not (floor <= key_date <= until):
                         continue
+                    # 여러 용어에 걸린 같은 자료는 한 번만 넘깁니다.
+                    record_key = (target, _record_id(record))
+                    if record_key[1] and record_key in seen:
+                        continue
+                    seen.add(record_key)
                     yield RawItem(
                         source_id=self.config.source_id, payload=record, discovered_by_query=query
                     )
@@ -115,19 +132,12 @@ class LawOpenApiConnector(SourceConnector):
             )
             return None
 
-        identifier = clean_whitespace(
-            item.get("법령ID")
-            or item.get("행정규칙ID")
-            or item.get("판례일련번호")
-            or item.get("ID")
-        )
-        landing = clean_whitespace(item.get("법령상세링크") or item.get("행정규칙상세링크") or item.get("판례상세링크"))
-        if landing and landing.startswith("/"):
-            landing = f"https://www.law.go.kr{landing}"
+        identifier = _record_id(item)
+        landing = _public_link(target, item)
 
-        promulgated = parse_date(item.get("공포일자"))
+        promulgated = parse_date(item.get("공포일자") or item.get("발령일자"))
         enforced = parse_date(item.get("시행일자"))
-        decided = parse_date(item.get("선고일자"))
+        decided = parse_date(item.get("선고일자") or item.get("의결일자"))
 
         # 발행일 = 공포일(법령) 또는 선고일(판례)
         publication_date = promulgated or decided
@@ -143,7 +153,9 @@ class LawOpenApiConnector(SourceConnector):
             work_id=build_work_id(identifier=f"law:{target}:{identifier}", title=title),
             title_original=title,
             title_ko=title,
-            publisher=clean_whitespace(item.get("소관부처명") or item.get("법원명")) or "국가법령정보센터",
+            publisher=clean_whitespace(
+                item.get("소관부처명") or item.get("법원명") or item.get("위원회명")
+            ) or "국가법령정보센터",
             journal_or_series=doc_type,
             publication_date=publication_date,
             source_registered_date=promulgated,
@@ -187,7 +199,10 @@ def _parse_law_xml(content: bytes) -> list[dict]:
         if result or message:
             raise LawApiError(f"{result} {message}".strip())
     records: list[dict] = []
-    for node in root.findall(".//law") + root.findall(".//prec") + root.findall(".//admrul"):
+    for node in (
+        root.findall(".//law") + root.findall(".//prec")
+        + root.findall(".//admrul") + root.findall(".//nhrck")
+    ):
         record = {}
         for child in node:
             tag = child.tag.split("}")[-1]
@@ -227,4 +242,45 @@ def _fallback_title(item: dict) -> str:
 
 
 def _primary_date(record: dict) -> date | None:
-    return parse_date(record.get("공포일자") or record.get("선고일자") or record.get("시행일자"))
+    return parse_date(
+        record.get("공포일자") or record.get("발령일자") or record.get("선고일자")
+        or record.get("의결일자") or record.get("시행일자")
+    )
+
+
+def _record_id(record: dict) -> str:
+    return clean_whitespace(
+        record.get("법령ID")
+        or record.get("행정규칙ID")
+        or record.get("행정규칙일련번호")
+        or record.get("판례일련번호")
+        or record.get("결정문일련번호")
+        or record.get("ID")
+    )
+
+
+#: 누구나 열 수 있는 국가법령정보센터 본문 주소 (target → (일련번호 필드, 주소 틀))
+_PUBLIC_PAGES = {
+    "law": ("법령일련번호", "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq={}"),
+    "admrul": ("행정규칙일련번호", "https://www.law.go.kr/LSW/admRulInfoP.do?admRulSeq={}"),
+    "prec": ("판례일련번호", "https://www.law.go.kr/LSW/precInfoP.do?precSeq={}"),
+}
+
+
+def _public_link(target: str, record: dict) -> str:
+    """자료의 공개 주소.
+
+    API 가 주는 상세링크에는 사용자 식별자(OC)가 들어 있습니다. 그대로 저장하면 OC 가
+    브리핑 메일·수집 목록에 노출되므로, 공개 본문 주소를 쓰거나 OC 를 지웁니다.
+    """
+    field, template = _PUBLIC_PAGES.get(target, ("", ""))
+    if field and (seq := clean_whitespace(record.get(field))):
+        return template.format(seq)
+    link = clean_whitespace(
+        record.get("법령상세링크") or record.get("행정규칙상세링크")
+        or record.get("판례상세링크") or record.get("결정문상세링크")
+    )
+    if not link:
+        return ""
+    link = re.sub(r"([?&])OC=[^&]*&?", r"\1", link).rstrip("?&")
+    return f"https://www.law.go.kr{link}" if link.startswith("/") else link
