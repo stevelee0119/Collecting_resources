@@ -16,7 +16,7 @@ jobs:
   diagnose:
     name: 응답 진단
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -42,8 +42,14 @@ jobs:
           CONTACT_EMAIL: ${{ secrets.CONTACT_EMAIL }}
         run: |
           set +e
-          python main.py run --daily --source law_go_kr prism kci humanrights --no-notify 2>&1 \
-            | grep -v "OC=\|serviceKey=\|key=" | tail -150
+          for src in prism law_go_kr humanrights kci; do
+            echo "::group::$src"
+            SECONDS=0
+            timeout 400 python -u main.py run --daily --source $src --no-notify 2>&1 \
+              | grep -v "OC=\|serviceKey=\|key=" | tail -60
+            echo "[$src] 종료 코드 ${PIPESTATUS[0]}, ${SECONDS}초"
+            echo "::endgroup::"
+          done
           echo "== 저장된 원문 =="
           find . -newer requirements.txt -type f \( -name "*.pdf" -o -name "*.hwp*" \) | head -60
           echo "== 소스별 저장 건수 =="
