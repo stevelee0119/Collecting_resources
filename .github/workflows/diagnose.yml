@@ -4,6 +4,9 @@ name: 소스 진단
 # 수집·저장·알림은 하지 않고, 요청 주소와 인증값도 출력하지 않습니다.
 on:
   workflow_dispatch:
+  # [임시] 병합 전에 제거
+  push:
+    branches: ["fix/domestic-sources"]
 
 permissions:
   contents: read
@@ -12,18 +15,33 @@ jobs:
   diagnose:
     name: 응답 진단
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - run: pip install httpx
-      - name: 진단
+      - run: pip install -r requirements.txt
+      - name: 시험 수집 (임시)
         env:
           TZ: Asia/Seoul
           PYTHONUTF8: "1"
-          LAW_GO_KR_OC: ${{ secrets.LAW_GO_KR_OC }}
           DATA_GO_KR_API_KEY: ${{ secrets.DATA_GO_KR_API_KEY }}
-          KCI_API_KEY: ${{ secrets.KCI_API_KEY }}
-        run: python scripts/diagnose_sources.py
+          ASSEMBLY_API_KEY: ${{ secrets.ASSEMBLY_API_KEY }}
+          CONTACT_EMAIL: ${{ secrets.CONTACT_EMAIL }}
+        run: |
+          set +e
+          for src in prism nars; do
+            echo "::group::$src"
+            timeout 600 python -u main.py run --daily --source $src --no-notify 2>&1 \
+              | grep "링크\|다운로드\|보관\|완료 —\|WARNING\|ERROR\|상태" | cut -c1-260 | tail -80
+            echo "::endgroup::"
+          done
+          python - <<'PY'
+          import sqlite3
+          con = sqlite3.connect("data/metadata/dlrcis.db")
+          cols = [c[1] for c in con.execute("pragma table_info(resources)")]
+          pick = [c for c in ("source_id", "publication_date", "access_mode", "relevance_score", "license", "error_message", "title_original") if c in cols]
+          for row in con.execute(f"select {', '.join(pick)} from resources order by source_id, publication_date desc"):
+              print(tuple(str(v)[:60] for v in row))
+          PY

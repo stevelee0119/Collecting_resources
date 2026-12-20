@@ -47,6 +47,15 @@ class LicenseValidator:
         text = (license_text or "").strip()
         lowered = text.lower()
 
+        if not text and source_download_policy == "allowed":
+            # 이용허락 표시는 없지만 소스 자체가 공개 다운로드를 허용합니다 (공공기관 발간물 등).
+            return LicenseAssessment(
+                license_name="",
+                is_open=True,
+                redistributable=False,
+                note="소스 정책상 공개 다운로드가 허용된 자료입니다.",
+            )
+
         if not text:
             return LicenseAssessment(
                 license_name="",
