@@ -95,56 +95,50 @@ class KciConnector(SourceConnector):
         if not endpoint:
             raise EndpointNotConfiguredError(self.config.name, "OPEN_API")
 
-        # 공식 활용방법 문서의 요청 파라미터: apiCode, key, title, author, pubiYr
-        # 일자 범위 필터가 없고 발행연도(pubiYr) 단위만 제공되므로
-        # 조회 기간에 걸친 연도를 순회한 뒤 등록일 기준으로 다시 걸러냅니다.
+        # 실제 동작 (2026-12-20 확인): `pubiYr` 는 결과를 거르지 않고, 기간 조건도 없습니다.
+        # 그래서 발행연도 내림차순으로 받아 발행 연·월을 직접 확인합니다.
         api_code = str(getattr(self.config, "kci_api_code", "articleSearch"))
-        # 발행일 하한이 있으면 그 달부터만 봅니다 (KCI 는 발행 연·월까지만 제공).
         floor = max(since, self.publication_floor) if self.publication_floor else since
-        years = range(floor.year, until.year + 1)
         seen: set[str] = set()
 
         emitted = 0
         # title 에 "A OR B" 를 보내면 낱말 아무거나 일치하는 논문이 쏟아집니다
         # (2026-12-20 실측: 단일어 32건, OR 문장 15,395건). 용어를 하나씩 보냅니다.
         for query, term in self.iter_search_terms(queries):
-            for year in years:
+            params = {
+                "apiCode": api_code,
+                "key": api_key or "",
+                "title": term,
+                "displayCount": 100,
+                "sortNm": "pubiYr",
+                "sortDir": "desc",
+            }
+            try:
+                response = self.ctx.client.get(endpoint, params=params)
+                response.raise_for_status()
+                records = _parse_kci_api_xml(response.content)
+            except Exception as exc:
+                self.note_query_failed(exc)
+                logger.warning(
+                    "[kci] Open API 질의 실패: %s (질의: %.40s)", describe_http_error(exc), term
+                )
+                continue
+
+            for record in records:
+                published = _api_pub_date(record)
+                if published and (published.year, published.month) < (floor.year, floor.month):
+                    continue
+                key = record.get("article_id") or record.get("title") or ""
+                if key in seen:
+                    continue
+                seen.add(key)
+                record["_access_method"] = "OPEN_API"
+                yield RawItem(
+                    source_id=self.config.source_id, payload=record, discovered_by_query=query
+                )
+                emitted += 1
                 if emitted >= self._limit():
                     return
-                params = {
-                    "apiCode": api_code,
-                    "key": api_key or "",
-                    "title": term,
-                    "pubiYr": year,
-                    "displayCount": 100,
-                }
-                try:
-                    response = self.ctx.client.get(endpoint, params=params)
-                    response.raise_for_status()
-                    records = _parse_kci_api_xml(response.content)
-                except Exception as exc:
-                    self.note_query_failed(exc)
-                    logger.warning(
-                        "[kci] Open API 질의 실패 (%d년): %s (질의: %.40s)",
-                        year, describe_http_error(exc), term,
-                    )
-                    continue
-
-                for record in records:
-                    published = _api_pub_date(record)
-                    if published and (published.year, published.month) < (floor.year, floor.month):
-                        continue
-                    key = record.get("article_id") or record.get("title") or ""
-                    if key in seen:
-                        continue
-                    seen.add(key)
-                    record["_access_method"] = "OPEN_API"
-                    yield RawItem(
-                        source_id=self.config.source_id, payload=record, discovered_by_query=query
-                    )
-                    emitted += 1
-                    if emitted >= self._limit():
-                        return
 
     # ------------------------------------------------------------------
     def normalize(self, raw: RawItem) -> Resource | None:

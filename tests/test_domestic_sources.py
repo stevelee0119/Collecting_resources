@@ -292,7 +292,8 @@ def test_kci_uses_open_api_when_a_key_exists_and_drops_old_issues():
     items = list(connector.discover(date(2026, 1, 1), date(2026, 12, 20), [_query("군사법원", "군사재판")]))
 
     assert {call["title"] for call in client.calls} == {"군사법원", "군사재판"}
-    assert all(call["pubiYr"] == 2026 for call in client.calls)
+    assert all(call["sortNm"] == "pubiYr" and call["sortDir"] == "desc" for call in client.calls)
+    assert len(client.calls) == 2                      # 용어당 한 번
     assert [item.payload["article_id"] for item in items] == ["ART1"]   # 2월호 제외, 중복 제거
 
     resource = connector.normalize(items[0])

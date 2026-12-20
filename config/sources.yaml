@@ -57,6 +57,7 @@ sources:
         verified_method: web_search
       # 공식 활용방법 페이지의 예시 URL 기준:
       # openApiSearch.kci?apiCode=articleSearch&key=...&title=...&author=...&pubiYr=...
+      # (2026-12-20 실측: pubiYr 는 결과를 거르지 않음. sortNm=pubiYr&sortDir=desc 로 최신순 조회)
       - type: OPEN_API
         auth_type: API_KEY
         credential_required: true
