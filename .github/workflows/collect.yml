@@ -187,12 +187,24 @@ jobs:
           if-no-files-found: ignore
           retention-days: 30
 
+      # 이벤트 정보의 private 값은 수동·예약 실행에서 비어 있을 수 있어 API 로 확인합니다
+      # (2026-12-20 비공개 저장소의 수동 실행에서 원문 업로드가 건너뛰어진 것을 확인).
+      - name: 저장소 공개 여부 확인
+        id: visibility
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          private="$(gh api "repos/$GITHUB_REPOSITORY" --jq .private 2>/dev/null || echo false)"
+          echo "private=$private" >> "$GITHUB_OUTPUT"
+          echo "저장소 비공개 여부: $private"
+
       # 원문 파일과 로그는 저장소가 비공개일 때만 올립니다.
       #  - 공개 저장소의 Artifact 는 로그인한 누구나 내려받을 수 있어, 라이선스가
       #    불명확한 원문을 재배포하는 결과가 됩니다.
       #  - 로그 파일에는 화면 출력과 달리 Secrets 마스킹이 적용되지 않습니다.
       - name: 원문·로그 업로드 (비공개 저장소 전용)
-        if: always() && inputs.dry_run != true && github.event.repository.private
+        if: always() && inputs.dry_run != true && steps.visibility.outputs.private == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: 원문-로그-${{ github.run_number }}
