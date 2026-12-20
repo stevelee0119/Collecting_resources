@@ -330,3 +330,22 @@ def test_source_can_override_the_publication_age_limit():
     assert pipeline._cutoff_for(_Unlimited()) is None
     pipeline._publication_cutoff = None          # 백필에서는 소스 설정도 적용하지 않음
     assert pipeline._cutoff_for(_Yearly()) is None
+
+
+def test_download_policy_follows_the_operator_rule():
+    """받을 수 있으면 받고, 정책상 불가능한 사이트만 링크로 남깁니다."""
+    import yaml
+    from pathlib import Path
+    from src.validators.license_validator import LicenseValidator
+
+    root = Path(__file__).resolve().parents[1]
+    sources = {s["source_id"]: s for s in yaml.safe_load((root / "config/sources.yaml").read_text(encoding="utf-8"))["sources"]}
+    assert all(s["download_policy"] != "manual_review" for s in sources.values())
+    for source_id in ("nars", "prism", "jpri", "ioj", "kicj", "kida"):
+        assert sources[source_id]["download_policy"] == "allowed"
+    for source_id in ("riss", "ssrn"):
+        assert sources[source_id]["download_policy"] == "link_only"
+
+    # 이용허락 표시가 없어도 공개 다운로드를 허용하는 소스의 자료는 받을 수 있어야 합니다.
+    assert LicenseValidator().assess("", source_download_policy="allowed").is_open is True
+    assert LicenseValidator().assess("", source_download_policy="oa_only").is_open is False

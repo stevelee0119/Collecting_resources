@@ -12,8 +12,10 @@ run:
   reconciliation_lookback_days: 45
   # 한 소스가 한 번의 실행에서 처리할 최대 신규 항목 수 (0 = 무제한)
   max_items_per_source: 200
-  # relevance_score 가 이 값 미만이면 원문 다운로드 대상에서 제외 (PRD 6.3 3차 필터)
-  download_relevance_threshold: 55
+  # relevance_score 가 이 값 미만이면 원문 다운로드 대상에서 제외 (PRD 6.3 3차 필터).
+  # 0 = 수집된 자료는 받을 수 있으면 모두 받습니다 (2026-12-20 운영자 방침). 주제와 무관한
+  # 자료는 그 전에 discovery.relevance_gate 에서 이미 걸러집니다.
+  download_relevance_threshold: 0
   # 요약을 생성할 최소 중요도
   summarize_relevance_threshold: 40
 
