@@ -1,16 +1,19 @@
 name: 자료 수집
 
-# DL-RCIS 정기 수집 (PRD §16).
-#   - 매일 07:17 KST : 일일 증분 수집
-#   - 매월 2일 05:13 KST : 월간 정합성 점검
+# DL-RCIS 정기 수집.
+#   - 매월 1일 09:13 KST : 지난 실행 이후의 신규 자료를 수집하고 브리핑을 보냅니다.
+#     (실행일 기준 31일 안에 발행된 자료만 다룹니다 — config.yaml 의
+#      discovery.max_publication_age_days)
 #   - 수동 실행 : Actions 탭 → 자료 수집 → Run workflow
+#
+# 실행 사이의 수집 이력은 Actions 캐시에 있습니다. 캐시는 7일간 쓰이지 않으면
+# 삭제되므로 "수집 상태 유지" 워크플로(keep-state.yml)가 며칠마다 캐시를 읽어 둡니다.
 #
 # 인증정보는 GitHub Secrets 에서 주입됩니다. 저장소에 .env 를 두지 마십시오.
 # GitHub 의 예약 실행은 수 분~수십 분 늦게 시작될 수 있습니다.
 on:
   schedule:
-    - cron: "17 22 * * *"   # 07:17 KST (UTC 22:17 전날)
-    - cron: "13 20 1 * *"   # 매월 2일 05:13 KST (UTC 1일 20:13)
+    - cron: "13 0 1 * *"    # 매월 1일 09:13 KST (UTC 1일 00:13)
   workflow_dispatch:
     inputs:
       mode:
@@ -82,7 +85,6 @@ jobs:
         id: args
         env:
           EVENT: ${{ github.event_name }}
-          SCHEDULE: ${{ github.event.schedule }}
           IN_MODE: ${{ inputs.mode }}
           IN_SOURCES: ${{ inputs.sources }}
           IN_SINCE: ${{ inputs.since }}
@@ -93,7 +95,9 @@ jobs:
           set -euo pipefail
           args=()
           if [ "$EVENT" = "schedule" ]; then
-            if [ "$SCHEDULE" = "13 20 1 * *" ]; then args+=(--reconcile); else args+=(--daily); fi
+            # 증분 수집: 마지막으로 성공한 실행 이후(+3일 여유)를 조회합니다.
+            # 한 달을 건너뛰어도 다음 실행이 그 기간까지 거슬러 조회합니다.
+            args+=(--daily)
           else
             case "$IN_MODE" in
               reconcile) args+=(--reconcile) ;;

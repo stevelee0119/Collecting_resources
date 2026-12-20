@@ -127,7 +127,7 @@ notification:
     # 주소는 .env 의 DLRCIS_SENDER_EMAIL / DLRCIS_RECEIVER_EMAIL 로도 지정 가능
     sender_email: ""
     receiver_email: ""
-    subject_prefix: "[DL-RCIS 일일 리서치 브리핑]"
+    subject_prefix: "[DL-RCIS 월간 리서치 브리핑]"
 
 logging:
   level: "INFO"

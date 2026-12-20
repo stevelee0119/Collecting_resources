@@ -269,7 +269,7 @@ def test_email_html_contains_key_sections():
         _report_with([]), card_resources=[_p1()], listed_resources=[_p3()],
         collected_on=date(2026, 8, 22),
     )
-    assert "DL-RCIS 일일 리서치 브리핑" in html
+    assert "DL-RCIS 월간 리서치 브리핑" in html
     assert "군사법원 증거능력 판단 기준" in html
     assert "P1" in html
     assert "원문 전체 분석" in html          # 요약 근거수준 표시 (§14.2)
