@@ -649,6 +649,27 @@ class Repository:
         ).fetchall()
         return [self._row_to_resource(r) for r in rows]
 
+    def unsent_resources(self, *, within_days: int = 30) -> list[Resource]:
+        """브리핑 발송에 실패했던 실행의 자료 중 아직 알리지 못한 것.
+
+        발송 실패는 수집과 별개의 고장입니다. 자료는 이미 저장되어 다음 실행에서는
+        '중복'으로 걸러지므로, 여기서 다시 꺼내지 않으면 영영 브리핑에 실리지 않습니다.
+        """
+        cutoff = _iso(datetime.now() - timedelta(days=within_days))
+        rows = self._conn.execute(
+            """SELECT r.* FROM resources r
+               JOIN run_items i ON i.resource_id = r.resource_id
+               WHERE r.alerted_at IS NULL
+                 AND i.outcome IN ('NEW', 'UPDATED')
+                 AND i.run_id IN (
+                     SELECT run_id FROM alerts WHERE status = 'FAILED' AND sent_at >= ?
+                 )
+               GROUP BY r.resource_id
+               ORDER BY r.relevance_score DESC""",
+            (cutoff,),
+        ).fetchall()
+        return [self._row_to_resource(r) for r in rows]
+
     def counts(self) -> dict[str, int]:
         def scalar(sql: str, params: Sequence[Any] = ()) -> int:
             row = self._conn.execute(sql, params).fetchone()

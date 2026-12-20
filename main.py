@@ -100,12 +100,23 @@ def cmd_run(args: argparse.Namespace) -> int:
 
 
 def _notify(settings, repo, report) -> bool:
-    """브리핑을 발송합니다. 발송을 시도했다가 실패한 경우에만 False 를 반환합니다."""
+    """브리핑을 발송합니다. 발송을 시도했다가 실패한 경우에만 False 를 반환합니다.
+
+    이전 실행에서 발송에 실패해 알리지 못한 자료가 있으면 이번 브리핑에 함께 싣습니다.
+    """
     notifier = build_notifier(settings.app)
     if notifier is None:
         return True
+
+    current_ids = {r.resource_id for r in report.resources}
+    carried = [r for r in repo.unsent_resources() if r.resource_id not in current_ids]
+    resources = list(report.resources) + carried
+    if carried:
+        logger.info("이전에 발송하지 못한 자료 %d건을 이번 브리핑에 포함합니다.", len(carried))
+        print(f"\n[알림] 이전에 발송하지 못한 자료 {len(carried)}건을 이번 브리핑에 포함합니다.")
+
     try:
-        sent = notifier.send(report, report.resources, collected_on=report.started_at.date())
+        sent = notifier.send(report, resources, collected_on=report.started_at.date())
     except NotificationError as exc:
         logger.error("브리핑 발송 실패: %s", exc)
         print(f"\n[알림 실패] 브리핑을 발송하지 못했습니다: {exc}")
@@ -114,7 +125,7 @@ def _notify(settings, repo, report) -> bool:
             channel=notifier.channel,
             recipient=getattr(notifier, "receiver", ""),
             subject="",
-            item_count=len(report.resources),
+            item_count=len(resources),
             status="FAILED",
             detail=str(exc),
         )
@@ -125,11 +136,11 @@ def _notify(settings, repo, report) -> bool:
             run_id=report.run_id,
             channel=notifier.channel,
             recipient=getattr(notifier, "receiver", ""),
-            subject=f"신규 {report.new_count}건",
-            item_count=len(report.resources),
+            subject=f"신규 {report.new_count}건" + (f" + 미발송분 {len(carried)}건" if carried else ""),
+            item_count=len(resources),
             status="SENT",
         )
-        repo.mark_alerted([r.resource_id for r in report.resources])
+        repo.mark_alerted([r.resource_id for r in resources])
     return True
 
 

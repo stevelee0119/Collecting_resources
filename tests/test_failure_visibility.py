@@ -267,3 +267,26 @@ def test_item_processing_failure_makes_run_partial(flaky, repo, monkeypatch):
     report = _run(flaky, repo)
     assert report.status == "PARTIAL"
     assert report.degraded_sources[0].warning_message
+
+
+def test_unsent_resources_are_carried_into_the_next_briefing(flaky, repo):
+    """발송에 실패한 실행의 자료는 다음 브리핑에 다시 실려야 합니다."""
+    FlakyConnector.items = [ITEM]
+    first = _run(flaky, repo)
+    assert first.new_count == 1
+    repo.log_alert(
+        run_id=first.run_id, channel="email", recipient="b@example.org",
+        subject="", item_count=1, status="FAILED", detail="SMTP",
+    )
+
+    pending = repo.unsent_resources()
+    assert [r.resource_id for r in pending] == [first.resources[0].resource_id]
+
+    repo.mark_alerted([r.resource_id for r in pending])
+    assert repo.unsent_resources() == []
+
+
+def test_resources_of_runs_without_failed_alert_are_not_carried(flaky, repo):
+    FlakyConnector.items = [ITEM]
+    _run(flaky, repo)  # 발송을 시도하지 않은 실행(--no-notify 등)
+    assert repo.unsent_resources() == []
