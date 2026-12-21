@@ -295,7 +295,10 @@ class PoliteClient:
         shared: SharedHostState | None = None,
         api_endpoints: Sequence[str] = (),
         block_private_hosts: bool = False,
+        connect_timeout: float = 10.0,
     ):
+        # 접속 자체가 안 되는 서버를 응답 대기 시간만큼 기다리지 않도록 따로 둡니다.
+        self.connect_timeout = min(connect_timeout, timeout)
         self.block_private_hosts = block_private_hosts
         self.user_agent = user_agent
         self.timeout = timeout
@@ -316,7 +319,7 @@ class PoliteClient:
         self.cache = ConditionalCache()
         self._client = httpx.Client(
             headers={"User-Agent": user_agent},
-            timeout=timeout,
+            timeout=httpx.Timeout(timeout, connect=self.connect_timeout),
             follow_redirects=True,
             max_redirects=max_redirects,
             verify=verify_tls,
@@ -391,7 +394,10 @@ class PoliteClient:
             if host_limiter is not None:
                 host_limiter.acquire()
             try:
-                timeout = self.download_timeout if stream else self.timeout
+                timeout = httpx.Timeout(
+                    self.download_timeout if stream else self.timeout,
+                    connect=self.connect_timeout,
+                )
                 if stream:
                     response = self._client.send(
                         self._client.build_request(method, url, headers=headers, timeout=timeout, **kwargs),
@@ -401,7 +407,10 @@ class PoliteClient:
                     response = self._client.request(method, url, headers=headers, timeout=timeout, **kwargs)
             except httpx.HTTPError as exc:
                 last_error = exc
-                if attempt >= retries:
+                # 접속조차 안 되는 경우(서버 무응답·차단)는 한 번만 더 해 봅니다.
+                # 요청마다 끝까지 재시도하면 소스 하나에 수십 분이 걸립니다.
+                unreachable = isinstance(exc, (httpx.ConnectTimeout, httpx.ConnectError))
+                if attempt >= (min(retries, 1) if unreachable else retries):
                     break
                 self._sleep_backoff(attempt)
                 continue
@@ -615,6 +624,7 @@ def build_client(
         backoff_max=float(app_config.get("http.backoff_max_seconds", 60.0)),
         max_redirects=int(app_config.get("http.max_redirects", 5)),
         verify_tls=bool(app_config.get("http.verify_tls", True)),
+        connect_timeout=float(app_config.get("http.connect_timeout_seconds", 10)),
         block_private_hosts=bool(app_config.get("http.block_private_addresses", True)),
         respect_robots=str(getattr(source, "robots_policy", "respect")) == "respect",
     )
