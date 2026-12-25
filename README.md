@@ -342,3 +342,13 @@ python -m pytest tests/ -q
 ## 라이선스
 
 이 저장소의 코드는 [Apache License 2.0](LICENSE)으로 배포합니다. 수집되는 자료는 각 출처의 이용 조건을 따르며 이 라이선스의 대상이 아닙니다.
+
+---
+
+## 관련 프로젝트
+
+같은 분야(국방·법무 실무 자동화)의 공개 도구입니다.
+
+- [ACASia_LAW](https://github.com/stevelee0119/ACASia_LAW) — AI가 지어낸 판례·법령 인용과 문서 내 모순을 검증하는 법률 서면 검증 도구
+- [newsletter_v2](https://github.com/stevelee0119/newsletter_v2) — 국방·법무 뉴스를 매일 자동 수집·정리해 보내는 일간 브리핑
+- [translatepdf_v2](https://github.com/stevelee0119/translatepdf_v2) — 영문 PDF를 한글(hwpx)·Word로 변환·번역하는 데스크톱 앱
