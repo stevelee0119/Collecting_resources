@@ -98,7 +98,10 @@ class KciConnector(SourceConnector):
         # 실제 동작 (2026-12-20 확인): `pubiYr` 는 결과를 거르지 않고, 기간 조건도 없습니다.
         # 그래서 발행연도 내림차순으로 받아 발행 연·월을 직접 확인합니다.
         api_code = str(getattr(self.config, "kci_api_code", "articleSearch"))
-        floor = max(since, self.publication_floor) if self.publication_floor else since
+        # KCI 는 등록일도 주지 않으므로 지난 실행일(since)로 자르면, 그 뒤에 등록된 지난달
+        # 이전 호가 영영 빠집니다. 발행일 하한이 있으면 그것만 쓰고, 이미 받은 논문은
+        # 중복 판별이 걸러 냅니다.
+        floor = self.publication_floor or since
         seen: set[str] = set()
 
         emitted = 0
