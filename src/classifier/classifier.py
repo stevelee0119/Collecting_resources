@@ -27,7 +27,6 @@ TITLE_MULTIPLIER = 2.0
 
 #: 기관/학술지 기반 사전분류 (§12.1 3단계)
 SOURCE_TOPIC_HINTS: dict[str, str] = {
-    "law_go_kr": "05_형사_수사_사법",
     "kicj": "05_형사_수사_사법",
     "jpri": "05_형사_수사_사법",
     "ioj": "05_형사_수사_사법",
@@ -35,6 +34,9 @@ SOURCE_TOPIC_HINTS: dict[str, str] = {
     "kida": "03_국방정책_행정법",
     "arxiv": "08_AI_법률AI_디지털법",
 }
+#: 여러 분야를 한꺼번에 주는 기관 소스. 기관이 아니라 "찾은 검색어의 주제"로 사전분류합니다.
+#: (2026-12: 방위사업청 훈령 3건이 제목에 주제어가 없어 05_형사_수사_사법 으로 잘못 분류됨)
+QUERY_TOPIC_SOURCES = frozenset({"law_go_kr"})
 #: 사전분류가 주는 보너스 점수
 SOURCE_HINT_BONUS = 1.5
 
@@ -84,7 +86,13 @@ class TopicClassifier:
             scores[resource.topic_primary] += 1.0
 
         # 기관/학술지 기반 사전분류
-        if hint := SOURCE_TOPIC_HINTS.get(resource.source_id):
+        hint = SOURCE_TOPIC_HINTS.get(resource.source_id)
+        if (
+            resource.source_id in QUERY_TOPIC_SOURCES
+            and resource.topic_primary not in (TopicRegistry.UNCLASSIFIED, TopicRegistry.MULTI_TOPIC)
+        ):
+            hint = resource.topic_primary
+        if hint:
             scores[hint] = scores.get(hint, 0.0) + SOURCE_HINT_BONUS
 
         # 선택적 모델 분류를 합산

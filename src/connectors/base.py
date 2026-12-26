@@ -96,6 +96,10 @@ class SourceConnector(ABC):
     #: 이 소스가 스스로 탐색하지 않고 다른 소스의 결과를 흡수하는 경우 True
     passive: bool = False
 
+    #: 원문 파일 주소가 따로 없고, 공식 API 응답으로 문서를 직접 만드는 소스인 경우 True.
+    #: 파이프라인이 파일 링크 검증을 건너뜁니다.
+    builds_document: bool = False
+
     def __init__(self, config: SourceConfig, ctx: ConnectorContext):
         self.config = config
         self.ctx = ctx

@@ -14,9 +14,17 @@
 # scripts/check_search_terms.py 가 누락을 자동 검사합니다.
 # =============================================================================
 
-dictionary_version: "2026.08.22-1"
+dictionary_version: "2026.12.26-1"
 maintainer: "DL-RCIS 운영자"
 changelog:
+  - date: "2026-12-26"
+    author: "1월 정기 실행 전 점검"
+    reason: >-
+      두 글자·세 글자 약어 MP·JAG 가 해외 저장소에서 무관한 자료를 끌어옴
+      (2026-12 수집분 171건 중 36건: 우즈베크어 JAG'(턱) 치의학 논문, MP(메가픽셀·
+      통계모형) 자료, arXiv 의 Jagged 등). 구(phrase) 용어로는 계속 검색함
+    added: []
+    removed: ["군사경찰 en_acronyms MP", "군검사 en_acronyms JAG"]
   - date: "2026-08-22"
     author: "초기 구축"
     reason: "PRD v2.1 필수 키워드 베이스라인 및 한·영 대응사전 초기 구축"
@@ -186,7 +194,8 @@ terms:
   - canonical_ko: 군검사
     ko_variants: ["군 검사"]
     en_terms: ["military prosecutor", "judge advocate"]
-    en_acronyms: ["JAG"]
+    # JAG 는 단독 검색어로 쓰지 않습니다 (changelog 2026-12-26)
+    en_acronyms: []
     related_terms: ["군법무관"]
     exclude_terms: []
     source_scope: [domestic, international]
@@ -198,7 +207,8 @@ terms:
   - canonical_ko: 군사경찰
     ko_variants: ["군 사경찰", "헌병"]
     en_terms: ["military police"]
-    en_acronyms: ["MP"]
+    # MP 는 단독 검색어로 쓰지 않습니다 (changelog 2026-12-26)
+    en_acronyms: []
     related_terms: ["군 수사기관"]
     exclude_terms: []
     source_scope: [domestic, international]
