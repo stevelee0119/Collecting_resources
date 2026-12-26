@@ -78,6 +78,10 @@ sources:
     download_policy: oa_only
     rate_limit_rps: 0.5
     lookback_days: 3
+    # KCI 는 발행 연·월만 주고 등록일은 주지 않습니다. 발행 다음 달 이후에 등록되는 논문이
+    # 많아 31일 기준을 그대로 쓰면 대부분 빠집니다. 이 소스만 120일로 봅니다
+    # (2026-12-26 표본 496편: 발행 3개월 안에 97% 등록). 한 번 수집한 논문은 다시 알리지 않습니다.
+    max_publication_age_days: 120
     oai_metadata_prefix: "oai_dc"
     notes: >-
       API Key 가 있으면 Open API(제목 검색)를 쓰고, 없으면 OAI-PMH 로 넘어갑니다.
