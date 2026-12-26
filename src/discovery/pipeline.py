@@ -437,6 +437,7 @@ class Pipeline:
           2) 분류기가 어느 주제에도 넣지 못했다
           3) 그 자료를 찾은 질의어가 제목·초록·키워드 어디에도 없다
         분류는 안 됐지만 질의어가 실제로 들어 있는 자료는 '미분류_검토필요'로 남깁니다.
+        `require_query_term: true` 인 소스는 2)를 보지 않고 1)·3)만으로 버립니다.
         """
         if not bool(self.settings.app.get("discovery.relevance_gate", True)):
             return False
@@ -445,7 +446,10 @@ class Pipeline:
         query = getattr(raw, "discovered_by_query", None)
         if query is None:
             return False
-        if resource.topic_primary != TopicRegistry.UNCLASSIFIED:
+        # 전 분야 저장소(arXiv·Zenodo)는 분류 여부와 관계없이 질의어가 있어야 합니다. arXiv 는
+        # 출처 사전분류로 항상 주제가 붙고, "LLM" 한 단어로도 08 로 분류되기 때문입니다.
+        strict = getattr(source, "require_query_term", False) is True
+        if not strict and resource.topic_primary != TopicRegistry.UNCLASSIFIED:
             return False
         text = " ".join(
             [resource.title_original, resource.abstract_original, " ".join(resource.keywords)]
@@ -491,6 +495,10 @@ class Pipeline:
         if dedup.verdict == DedupVerdict.DUPLICATE and dedup.existing:
             # 같은 자료를 다른 출처에서 찾은 경우 URL 만 보존 (§11.2)
             self.deduplicator.merge_sources(resource, dedup.existing)
+            if not dry_run and self._fill_missing_document(
+                dedup.existing, resource, connector, report
+            ):
+                return ProcessOutcome(resource=dedup.existing, outcome="UPDATED")
             self.repo.add_run_item(
                 report.run_id,
                 source.source_id,
@@ -550,34 +558,69 @@ class Pipeline:
 
         # 14) DB 기록 — files 는 resources 를 참조하므로 자료를 먼저 저장합니다.
         if not dry_run:
-            self.repo.save_resource(resource)
-            if resource.access_mode == AccessMode.DOWNLOADED and resource.file_path:
-                final_path = Path(resource.file_path)
-                self.repo.register_file(
-                    file_sha256=resource.file_sha256,
-                    resource_id=resource.resource_id,
-                    file_path=resource.file_path,
-                    file_size=resource.file_size,
-                    content_type="",
-                    extension=final_path.suffix,
-                )
-                self.repo.add_run_item(
-                    report.run_id,
-                    source.source_id,
-                    "DOWNLOADED",
-                    resource_id=resource.resource_id,
-                )
-            if extracted and extracted.text:
-                self.repo.index_fulltext(resource, extracted.text)
-            self.repo.add_run_item(
-                report.run_id,
-                source.source_id,
-                resource.status.value,
-                resource_id=resource.resource_id,
-                detail=f"score={resource.relevance_score} topic={resource.topic_primary}",
-            )
+            self._save(resource, extracted, report, source.source_id)
 
         return ProcessOutcome(resource=resource, outcome=resource.status.value)
+
+    def _save(
+        self, resource: Resource, extracted: ExtractedText | None, report: RunReport, source_id: str
+    ) -> None:
+        """자료·파일·전문색인·실행기록을 저장합니다."""
+        self.repo.save_resource(resource)
+        if resource.access_mode == AccessMode.DOWNLOADED and resource.file_path:
+            final_path = Path(resource.file_path)
+            self.repo.register_file(
+                file_sha256=resource.file_sha256,
+                resource_id=resource.resource_id,
+                file_path=resource.file_path,
+                file_size=resource.file_size,
+                content_type="",
+                extension=final_path.suffix,
+            )
+            self.repo.add_run_item(
+                report.run_id,
+                source_id,
+                "DOWNLOADED",
+                resource_id=resource.resource_id,
+            )
+        if extracted and extracted.text:
+            self.repo.index_fulltext(resource, extracted.text)
+        self.repo.add_run_item(
+            report.run_id,
+            source_id,
+            resource.status.value,
+            resource_id=resource.resource_id,
+            detail=f"score={resource.relevance_score} topic={resource.topic_primary}",
+        )
+
+    def _fill_missing_document(
+        self,
+        existing: Resource,
+        incoming: Resource,
+        connector: SourceConnector,
+        report: RunReport,
+    ) -> bool:
+        """이미 등록됐지만 본문 없이 링크만 있는 법령에 본문을 채웁니다."""
+        if (
+            not connector.builds_document
+            or existing.source_id != connector.config.source_id
+            or existing.access_mode != AccessMode.LINK_ONLY
+            or existing.file_path
+        ):
+            return False
+        extracted = self._acquire_fulltext(existing, connector, report)
+        if existing.access_mode != AccessMode.DOWNLOADED:
+            return False
+        existing.error_code = existing.error_message = ""
+        existing.topic_primary = incoming.topic_primary
+        self.classifier.apply(existing, extracted.text if extracted else "")
+        self.scorer.score(existing)
+        self._store_if_downloaded(existing)
+        self.summarizer.apply(existing, extracted)
+        existing.status = ResourceStatus.UPDATED
+        existing.last_seen_at = datetime.now()
+        self._save(existing, extracted, report, existing.source_id)
+        return True
 
     # ==================================================================
     # 원문 확보 (§6.1 7~11단계)
@@ -627,39 +670,41 @@ class Pipeline:
             return None
 
         # 8) 후보 URL 검증 (1~2단계)
-        client = self._client_for(connector.config)
-        link_validator = LinkValidator(client)
-        access = link_validator.validate_access(candidate.url)
-        if not access.valid:
-            logger.info("[%s] 링크 검증 실패: %s", resource.source_id, access.reason)
-            resource.access_mode = AccessMode.LINK_ONLY
-            resource.error_code = access.error_code
-            resource.error_message = access.reason
-            self.repo.log_error(
-                run_id=report.run_id,
-                source_id=resource.source_id,
-                resource_id=resource.resource_id,
-                error_code=access.error_code,
-                message=access.reason,
-                url=candidate.url,
-            )
-            return None
+        # 공식 API 응답으로 문서를 만드는 소스는 검증할 파일 주소가 없습니다.
+        if not connector.builds_document:
+            client = self._client_for(connector.config)
+            link_validator = LinkValidator(client)
+            access = link_validator.validate_access(candidate.url)
+            if not access.valid:
+                logger.info("[%s] 링크 검증 실패: %s", resource.source_id, access.reason)
+                resource.access_mode = AccessMode.LINK_ONLY
+                resource.error_code = access.error_code
+                resource.error_message = access.reason
+                self.repo.log_error(
+                    run_id=report.run_id,
+                    source_id=resource.source_id,
+                    resource_id=resource.resource_id,
+                    error_code=access.error_code,
+                    message=access.reason,
+                    url=candidate.url,
+                )
+                return None
 
-        body = str(access.details.get("body", ""))
-        if body:
-            match = link_validator.validate_match(
-                resource, body, str(access.details.get("final_url", ""))
-            )
-            if not match.valid:
-                logger.info("[%s] 자료 일치 확인 실패: %s", resource.source_id, match.reason)
-                resource.access_mode = AccessMode.LINK_ONLY
-                resource.error_code = match.error_code
-                resource.error_message = match.reason
-                return None
-            # HTML 이 돌아왔다면 원문 파일이 아니므로 링크로 보존합니다.
-            if candidate.kind == CandidateKind.LANDING_PAGE:
-                resource.access_mode = AccessMode.LINK_ONLY
-                return None
+            body = str(access.details.get("body", ""))
+            if body:
+                match = link_validator.validate_match(
+                    resource, body, str(access.details.get("final_url", ""))
+                )
+                if not match.valid:
+                    logger.info("[%s] 자료 일치 확인 실패: %s", resource.source_id, match.reason)
+                    resource.access_mode = AccessMode.LINK_ONLY
+                    resource.error_code = match.error_code
+                    resource.error_message = match.reason
+                    return None
+                # HTML 이 돌아왔다면 원문 파일이 아니므로 링크로 보존합니다.
+                if candidate.kind == CandidateKind.LANDING_PAGE:
+                    resource.access_mode = AccessMode.LINK_ONLY
+                    return None
 
         # 9) 다운로드
         connector.attach_downloader(self.downloader)

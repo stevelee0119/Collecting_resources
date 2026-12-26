@@ -16,7 +16,8 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
-from ..models import PriorityLevel, Resource
+from ..models import AccessMode, PriorityLevel, Resource
+from ..normalizers.normalize import normalize_title
 
 logger = logging.getLogger(__name__)
 
@@ -91,6 +92,28 @@ def to_row(resource: Resource) -> dict[str, Any]:
     }
 
 
+def collapse_same_work(resources: list[Resource]) -> list[Resource]:
+    """같은 논문을 두 소스에서 받은 경우 목록에는 한 줄만 남깁니다.
+
+    DOI 와 제목이 모두 같을 때만 합치고 원문을 받은 쪽을 남깁니다. DOI 가 없는 자료
+    (법령 개정판 등)는 제목이 같아도 서로 다른 판이므로 합치지 않습니다. DB 에는 모두 남습니다.
+    """
+    best: dict[tuple[str, str], int] = {}
+    kept: list[Resource] = []
+    for resource in resources:
+        key = (resource.doi.casefold(), normalize_title(resource.best_title()))
+        if not key[0] or key not in best:
+            if key[0]:
+                best[key] = len(kept)
+            kept.append(resource)
+        elif (
+            resource.access_mode == AccessMode.DOWNLOADED
+            and kept[best[key]].access_mode != AccessMode.DOWNLOADED
+        ):
+            kept[best[key]] = resource
+    return kept
+
+
 class ResourceExporter:
     """누적 목록을 CSV / Excel 로 내보냅니다."""
 
@@ -102,7 +125,7 @@ class ResourceExporter:
 
     # ------------------------------------------------------------------
     def export(self, resources: list[Resource], *, today: date | None = None) -> None:
-        rows = [to_row(r) for r in resources]
+        rows = [to_row(r) for r in collapse_same_work(resources)]
         self.write_csv(rows)
         self.write_excel(rows, today=today or date.today())
 

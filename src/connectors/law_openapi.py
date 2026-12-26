@@ -4,18 +4,31 @@
 저장하여 "신규 법령"과 "개정 법령"을 구분합니다.
 
 인증정보는 API Key 가 아니라 신청 시 부여되는 사용자 식별자(OC)입니다.
-원문은 공식 Landing Page 로 보존합니다(`download_policy: link_only`).
+본문은 본문 조회 API(lawService.do)의 XML 을 docx 로 옮겨 보관합니다(`download_policy: allowed`).
+`link_only` 인 소스(국가인권위 결정문)는 공식 Landing Page 만 보존합니다.
 """
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import re
+import uuid
 import xml.etree.ElementTree as ET
 from collections.abc import Iterator, Sequence
 from datetime import date
+from pathlib import Path
 
-from ..models import Query, RawItem, Resource
+from ..models import (
+    CandidateKind,
+    DownloadCandidate,
+    DownloadPolicy,
+    DownloadResult,
+    ErrorCode,
+    Query,
+    RawItem,
+    Resource,
+)
 from ..normalizers.normalize import (
     build_work_id,
     clean_whitespace,
@@ -23,6 +36,7 @@ from ..normalizers.normalize import (
 )
 from ..http_client import describe_http_error
 from .base import SourceConnector
+from .law_document import MIN_BODY_CHARS, body_paragraphs, write_docx
 
 logger = logging.getLogger(__name__)
 
@@ -167,6 +181,8 @@ class LawOpenApiConnector(SourceConnector):
             license_unknown=True,
             language="ko",
             document_type=doc_type,
+            # 제목에 주제어가 없는 규정(예: "계약특수조건 표준")은 찾은 검색어의 주제를 따릅니다.
+            topic_primary=(query.topic_id if query and query.topic_id else "99_미분류_검토필요"),
             keywords=[k for k in [revision_type, clean_whitespace(item.get("법령구분명"))] if k],
             abstract_original=clean_whitespace(item.get("판시사항") or item.get("판결요지")),
             query_original=query.canonical_ko if query else "",
@@ -181,6 +197,81 @@ class LawOpenApiConnector(SourceConnector):
         setattr(resource, "enforcement_date", enforced.isoformat() if enforced else "")
         setattr(resource, "revision_type", revision_type)
         return resource
+
+    # ------------------------------------------------------------------
+    # 본문 확보
+    # ------------------------------------------------------------------
+    @property
+    def builds_document(self) -> bool:
+        method = self.config.method("OPEN_API")
+        return bool(
+            method and method.detail_endpoint
+            and self.config.download_policy == DownloadPolicy.ALLOWED
+        )
+
+    def resolve_download(self, metadata: Resource) -> DownloadCandidate | None:
+        """공개 본문 주소의 일련번호로 본문을 조회합니다 (주소에 OC 를 넣지 않습니다)."""
+        if not self.builds_document or not _detail_params(metadata.landing_url):
+            return None
+        return DownloadCandidate(
+            url=metadata.landing_url,
+            kind=CandidateKind.DIRECT_FILE,
+            source_id=self.config.source_id,
+            license=metadata.license,
+            is_open_access=True,
+            origin="connector:law_openapi",
+        )
+
+    def download(self, candidate: DownloadCandidate) -> DownloadResult:
+        def failed(message: str) -> DownloadResult:
+            return DownloadResult(
+                success=False,
+                error_code=ErrorCode.DOWNLOAD_FAILED.value,
+                error_message=message,
+                final_url=candidate.url,
+            )
+
+        params = _detail_params(candidate.url)
+        if not params:
+            return failed("본문 일련번호를 알 수 없습니다.")
+        method = self.require_method("OPEN_API")
+        try:
+            response = self.ctx.client.get(
+                method.detail_endpoint,
+                params={"OC": self.secret_for(method) or "", "type": "XML", **params},
+            )
+            response.raise_for_status()
+            root = ET.fromstring(response.content)
+        except Exception as exc:
+            # 오류 문구에 요청 주소(OC 포함)가 섞일 수 있어 종류만 남깁니다.
+            return failed(f"본문 조회 실패: {type(exc).__name__}")
+        if root.tag.split("}")[-1] == "Response":
+            return failed(clean_whitespace(root.findtext("msg") or "") or "본문 조회가 거부되었습니다.")
+
+        paragraphs, links, chars = body_paragraphs(root)
+        if chars < MIN_BODY_CHARS:
+            return failed("API 가 조문 본문을 주지 않았습니다 (첨부파일로만 제공되는 규정일 수 있음).")
+        title = next(
+            (
+                clean_whitespace(node.text)
+                for name in ("법령명_한글", "행정규칙명", "사건명")
+                for node in root.iter(name)
+                if node.text
+            ),
+            "",
+        )
+        tail = ["[별표·첨부파일 주소]", *links] if links else []
+        staged = Path(self._downloader.staging_dir) / f"{uuid.uuid4().hex}.docx"
+        write_docx(staged, title, [f"출처: {candidate.url}", *paragraphs, *tail])
+        content = staged.read_bytes()
+        return DownloadResult(
+            success=True,
+            staged_path=str(staged),
+            file_sha256=hashlib.sha256(content).hexdigest(),
+            file_size=len(content),
+            content_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            final_url=candidate.url,
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -265,6 +356,21 @@ _PUBLIC_PAGES = {
     "admrul": ("행정규칙일련번호", "https://www.law.go.kr/LSW/admRulInfoP.do?admRulSeq={}"),
     "prec": ("판례일련번호", "https://www.law.go.kr/LSW/precInfoP.do?precSeq={}"),
 }
+
+
+#: 공개 본문 주소 → 본문 조회 API 요청변수 (활용가이드: law 는 MST, 그 밖은 ID)
+_DETAIL_PARAMS = (
+    (re.compile(r"/lsInfoP\.do\?lsiSeq=(\d+)$"), "law", "MST"),
+    (re.compile(r"/admRulInfoP\.do\?admRulSeq=(\d+)$"), "admrul", "ID"),
+    (re.compile(r"/precInfoP\.do\?precSeq=(\d+)$"), "prec", "ID"),
+)
+
+
+def _detail_params(landing_url: str) -> dict[str, str]:
+    for pattern, target, name in _DETAIL_PARAMS:
+        if match := pattern.search(landing_url or ""):
+            return {"target": target, name: match.group(1)}
+    return {}
 
 
 def _public_link(target: str, record: dict) -> str:

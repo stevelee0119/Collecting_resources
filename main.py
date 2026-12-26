@@ -389,9 +389,37 @@ def _probe_sources(settings) -> None:
             if client is not None:
                 client.close()
 
+    _probe_smtp(settings)
+
     print(f"\n  실제 호출 결과: 성공 {ok}개 / 실패 {failed}개 / 건너뜀 {skipped}개")
     if failed:
         print("  실패한 소스는 인증정보 값이 잘못되었거나 API 정책이 바뀌었을 수 있습니다.")
+
+
+def _probe_smtp(settings) -> None:
+    """메일 서버에 로그인만 해 봅니다 (메일은 보내지 않습니다).
+
+    앱 비밀번호를 바꾼 뒤 Secrets 를 갱신하지 않으면 수집은 되고 브리핑만 실패합니다.
+    다음 정기 실행 전에 미리 알 수 있게 합니다.
+    """
+    import smtplib
+
+    app = settings.app
+    sender = app.get("notification.email.sender_email", "") or get_secret("DLRCIS_SENDER_EMAIL")
+    password = get_secret("DLRCIS_SMTP_PASSWORD")
+    if app.get("notification.email.transport", "smtp") != "smtp" or not sender or not password:
+        print("  [건너뜀] 메일 로그인         발신 주소 또는 비밀번호 미설정")
+        return
+    host = app.get("notification.email.smtp_host", "smtp.gmail.com")
+    try:
+        with smtplib.SMTP(host, int(app.get("notification.email.smtp_port", 587)), timeout=30) as server:
+            server.starttls()
+            server.login(sender, password)
+        print("  [성공  ] 메일 로그인         비밀번호 확인됨 (메일은 보내지 않음)")
+    except smtplib.SMTPAuthenticationError as exc:
+        print(f"  [실패  ] 메일 로그인         인증 거부({exc.smtp_code}) — DLRCIS_SMTP_PASSWORD 를 새 앱 비밀번호로 바꾸세요")
+    except Exception as exc:
+        print(f"  [실패  ] 메일 로그인         {type(exc).__name__}")
 
 
 # ---------------------------------------------------------------------------

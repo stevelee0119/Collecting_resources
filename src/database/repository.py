@@ -649,11 +649,13 @@ class Repository:
         ).fetchall()
         return [self._row_to_resource(r) for r in rows]
 
-    def unsent_resources(self, *, within_days: int = 30) -> list[Resource]:
+    def unsent_resources(self, *, within_days: int = 70) -> list[Resource]:
         """브리핑 발송에 실패했던 실행의 자료 중 아직 알리지 못한 것.
 
         발송 실패는 수집과 별개의 고장입니다. 자료는 이미 저장되어 다음 실행에서는
         '중복'으로 걸러지므로, 여기서 다시 꺼내지 않으면 영영 브리핑에 실리지 않습니다.
+        수집이 월 1회이므로 기간은 두 달보다 길게 둡니다 (30일이면 1월 1일 발송 실패분이
+        31일 뒤인 2월 1일 실행에서 빠집니다).
         """
         cutoff = _iso(datetime.now() - timedelta(days=within_days))
         rows = self._conn.execute(
