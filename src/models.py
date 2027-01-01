@@ -100,6 +100,7 @@ class ErrorCode(str, Enum):
     LINK_EXPIRED = "LINK_EXPIRED"
     FILE_NOT_DOCUMENT = "FILE_NOT_DOCUMENT"
     FILE_CORRUPTED = "FILE_CORRUPTED"
+    DOCUMENT_MISMATCH = "DOCUMENT_MISMATCH"
     DUPLICATE_FILE = "DUPLICATE_FILE"
     TEXT_EXTRACTION_FAILED = "TEXT_EXTRACTION_FAILED"
     SUMMARY_FAILED = "SUMMARY_FAILED"
@@ -345,6 +346,8 @@ class DownloadCandidate(BaseModel):
     license: str = ""
     is_open_access: bool = False
     origin: str = ""  # 어떤 resolver 가 찾았는지 (unpaywall / core / connector ...)
+    #: 원문 페이지가 알려 준 제목(영문 제목 등). 받은 파일이 그 논문인지 대조할 때 씁니다.
+    known_titles: list[str] = Field(default_factory=list)
 
 
 class PolicyDecision(BaseModel):

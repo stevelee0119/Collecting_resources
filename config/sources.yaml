@@ -83,6 +83,26 @@ sources:
     # (2026-12-26 표본 496편: 발행 3개월 안에 97% 등록). 한 번 수집한 논문은 다시 알리지 않습니다.
     max_publication_age_days: 120
     oai_metadata_prefix: "oai_dc"
+    # 무료 원문 찾기 (2027-01-02 실제 페이지·robots.txt 로 확인).
+    # 목록 API 는 원문 주소를 주지 않아, 학회가 원문을 공개한 공식 누리집에서 찾습니다.
+    fulltext:
+      enabled: true
+      max_requests_per_run: 300      # 페이지 조회 상한. 초당 0.5회이므로 최대 약 10분
+      # 한국연구재단 학술지 누리집. robots.txt 가 원문 주소를 막지 않아 자동으로 받습니다.
+      kjc:
+        base_url: "https://journal.kci.go.kr"
+        journals_file: kjc_journals.yaml
+      # KISTI KoreaScience. 로그인 없이 열리지만 robots.txt 가 PDF 수집을 막습니다
+      # (Disallow: /*.pdf$). 파일은 받지 않고 무료로 열리는 페이지 주소만 남깁니다.
+      koreascience:
+        base_url: "https://koreascience.or.kr"
+        recent_issues: 3
+        journals:
+          "정보보호학회논문지": JBBHCB
+          "융합보안 논문지": SOBTCQ
+          "한국재난정보학회 논문집": JNJBBH
+          "PNF and Movement": GOSOBJ
+          "컴퓨터교육학회 논문지": KPGOBR
     notes: >-
       API Key 가 있으면 Open API(제목 검색)를 쓰고, 없으면 OAI-PMH 로 넘어갑니다.
       OAI-PMH 는 검색을 지원하지 않아 건수 상한 안에서 전체의 극히 일부만 보게 됩니다.

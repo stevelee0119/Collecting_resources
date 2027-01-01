@@ -5,7 +5,8 @@
 2. OAI-PMH (키가 없을 때) — 키 없이 쓸 수 있지만 기간 전체를 받아 직접 골라야 하고,
    건수 상한 때문에 전체의 극히 일부만 보게 됩니다 (2026-12 실측 약 0.2%).
 
-원문은 KCI 가 제공하는 공개 원문 또는 OA 위치가 확인된 경우만 다운로드합니다.
+원문은 학회가 공식 누리집에 공개한 경우(`kci_fulltext`) 또는 OA 위치가 확인된 경우만
+다운로드합니다.
 """
 
 from __future__ import annotations
@@ -14,7 +15,7 @@ import logging
 from collections.abc import Iterator, Sequence
 from datetime import date
 
-from ..models import Query, RawItem, Resource
+from ..models import DownloadCandidate, ErrorCode, PolicyDecision, Query, RawItem, Resource
 from ..normalizers.normalize import (
     build_work_id,
     clean_whitespace,
@@ -27,6 +28,7 @@ from ..normalizers.normalize import (
 )
 from ..http_client import describe_http_error
 from .base import EndpointNotConfiguredError, SourceConnector
+from .kci_fulltext import KciFulltextResolver
 from .oai_pmh import OaiPmhClient, OaiPmhError
 
 logger = logging.getLogger(__name__)
@@ -34,6 +36,41 @@ logger = logging.getLogger(__name__)
 
 class KciConnector(SourceConnector):
     connector_id = "kci"
+
+    # 원문은 목록보다 늦게 공개되기도 합니다. 링크만 저장한 논문을 다시 찾으면 원문을 또 시도하고,
+    # 받은 파일이 그 논문인지 확인합니다.
+    refills_documents = True
+    verifies_identity = True
+
+    _fulltext: KciFulltextResolver | None = None
+
+    def resolve_download(self, metadata: Resource) -> DownloadCandidate | None:
+        """학회가 공식 누리집에 공개한 원문을 먼저 찾습니다."""
+        if self._fulltext is None:
+            self._fulltext = KciFulltextResolver(
+                self.ctx.client, getattr(self.config, "fulltext", None)
+            )
+        finding = self._fulltext.find(metadata)
+        if finding.candidate is not None:
+            metadata.oa_url = finding.candidate.url
+            metadata.license = finding.candidate.license
+            metadata.license_unknown = False
+            return finding.candidate
+        if finding.page_url:
+            # 자동으로 받을 수는 없지만 사람이 로그인 없이 열 수 있는 페이지입니다.
+            metadata.oa_url = finding.page_url
+            return None
+        return super().resolve_download(metadata)
+
+    def check_access_policy(self, candidate: DownloadCandidate) -> PolicyDecision:
+        decision = super().check_access_policy(candidate)
+        if decision.allowed and not self.ctx.client.robots_permits(candidate.url):
+            return PolicyDecision(
+                allowed=False,
+                reason="원문 누리집의 robots.txt 가 자동 다운로드를 허용하지 않습니다.",
+                error_code=ErrorCode.POLICY_BLOCKED.value,
+            )
+        return decision
 
     def discover(self, since: date, until: date, queries: Sequence[Query]) -> Iterator[RawItem]:
         """API Key 가 있으면 Open API 를, 없으면 OAI-PMH 를 씁니다."""
@@ -229,7 +266,8 @@ class KciConnector(SourceConnector):
             doi=doi,
             official_identifier=article_id,
             landing_url=landing,
-            # 목록 API 는 이용허락을 알려 주지 않습니다. 자동 다운로드하지 않습니다.
+            # 목록 API 는 이용허락을 알려 주지 않습니다. 원문 공개 여부는 resolve_download 가
+            # 학술지 누리집에서 확인합니다.
             license="",
             license_unknown=True,
             language=detect_language(title),

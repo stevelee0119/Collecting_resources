@@ -168,7 +168,12 @@
 - **접근방식:** Open API + OAI-PMH
 - **활용:** 국내 학술논문 메타데이터, DOI, 초록, 키워드, 인용정보, 등록·수정일 기반 증분수집
 - **수집모드:** `QUERY + FEED`
-- **원문:** KCI가 제공하는 공개 원문 또는 OA 위치가 확인된 경우만 다운로드
+- **원문:** 목록 API는 원문 주소도 이용허락도 주지 않으므로, 학회가 공식 누리집에 공개한 원문을 찾아 받는다(`src/connectors/kci_fulltext.py`, 설정은 `sources.yaml` 의 `fulltext`)
+  - **KJC 학술지 누리집**(`journal.kci.go.kr`, 한국연구재단): 학술지 114종(`config/kjc_journals.yaml`). 논문 페이지에 `citation_pdf_url` 이 있을 때만 공개 원문으로 보고 받는다. CC 표시가 있으면 그 이용허락을, 없으면 "학회 공개 원문(라이선스 미표기)"을 기록한다
+  - **KoreaScience**(KISTI): 로그인 없이 열리지만 robots.txt 가 PDF 자동 수집을 막는다(`Disallow: /*.pdf$`). 파일은 받지 않고 논문 페이지 주소만 `OA링크` 에 남긴다
+  - `www.kci.go.kr` 의 원문 단추는 그 누리집이 자동수집을 허용하지 않아 쓰지 않는다
+  - robots.txt 는 `*`·`$` 규칙까지 해석하고, 서버 오류로 읽지 못하면 허용으로 보지 않는다
+  - 링크만 저장된 논문을 다시 찾으면(발행 120일 안) 원문을 또 시도해 채운다
 - **발행일 기준:** 등록일 없이 발행 연·월만 제공하므로 31일 기준 대신 **120일**을 적용하고, 지난 실행일로 자르지 않는다. 이미 받은 논문은 중복 판별로 거른다
 - **비고:** OAI-PMH는 별도 키 없이 사용할 수 있는 공개 메타데이터 경로로 우선 검토
 
@@ -542,6 +547,11 @@ terms:
 - DOI/공식 ID 비교
 - 발행기관·저자·발행일 비교
 - PDF 첫 페이지 메타데이터가 추출 가능한 경우 교차검증
+
+#### 받은 파일과 자료의 일치 (KCI)
+- 파일의 앞 3쪽에 제목(국문 또는 영문)·DOI 가 있는지 확인하고, 없으면 파일을 버리고 링크만 보존한다(`DOCUMENT_MISMATCH`)
+- 뒤쪽은 참고문헌에 다른 논문의 제목이 나오므로 보지 않는다
+- 스캔본처럼 글자를 읽지 못한 4쪽 이상 파일은 보관하되 `text_extract_failed` 로 표시한다
 
 ### 8.3. 3단계 — 파일 무결성 확인
 - `Content-Type`
@@ -974,11 +984,13 @@ project/
 │  ├─ sources.yaml
 │  ├─ topics.yaml
 │  ├─ search_terms.yaml
+│  ├─ kjc_journals.yaml
 │  └─ config.yaml
 ├─ src/
 │  ├─ connectors/
 │  │  ├─ base.py
 │  │  ├─ kci.py
+│  │  ├─ kci_fulltext.py
 │  │  ├─ riss.py
 │  │  ├─ nkis.py
 │  │  ├─ law_openapi.py
@@ -1045,6 +1057,7 @@ class SourceConnector:
 - `LINK_EXPIRED`
 - `FILE_NOT_DOCUMENT`
 - `FILE_CORRUPTED`
+- `DOCUMENT_MISMATCH`
 - `DUPLICATE_FILE`
 - `TEXT_EXTRACTION_FAILED`
 - `SUMMARY_FAILED`
