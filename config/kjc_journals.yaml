@@ -1,0 +1,122 @@
+# KJC(Korea Journal Central, 한국연구재단) 에 누리집이 있는 학술지 114종.
+# https://journal.kci.go.kr/search 의 목록을 2027-01-02 에 옮겨 적은 것입니다.
+#
+#   "학술지명(KCI 표기)": 누리집 코드      → https://journal.kci.go.kr/{코드}
+#
+# 누리집이 새로 생긴 학술지는 한 줄을 추가하면 됩니다. 코드는 대소문자를 구분합니다
+# (jts 와 JTS 는 서로 다른 학술지). 이름이 같은 학술지가 둘이면 목록으로 적습니다.
+# 여기 있다고 모든 논문의 원문이 열리는 것은 아닙니다. 공개 여부는 학회가 논문마다 정합니다.
+journals:
+  "Asia-Pacific Journal of Canadian Studies": apjcs
+  "Carbon Letters": carbon
+  "Crisisonomy": cemtp
+  "K-Culture융합연구": K-Culture
+  "Journal of Safety and Crisis Management": jscm
+  "Korean Social Science Journal": kssj
+  "Muslim-Christian Encounter": mce
+  "OCNT": cellmed
+  "SUVANNABHUMI": svn
+  "T&I REVIEW": erits
+  "The Journal of Transdisciplinary Studies": jts
+  "日本文化學報": JJC
+  "漢文古典硏究": hanmungo
+  "韓國古典硏究": kcl1994
+  "관광학연구": JTS
+  "교육과 학습: Global Creative Leader": gcl
+  "교육컨설팅코칭연구": kaecc
+  "구약논단": ksots
+  "국문학연구": kukmun
+  "국어문학": kolali
+  "국제거래와 법": IBT
+  "국토연구": krihs
+  "군사": imhc
+  "규제연구": ksrs2002
+  "글로벌 건강과 간호": rins
+  "글로컬 어문학 문화 연구": glocal
+  "기독교사회윤리": csethics
+  "기록학연구": ksas
+  "다문화사회연구": sims
+  "다문화사회와 교육연구": MSES
+  "대중서사연구": djnar
+  "대한금연학회지": jksrnt
+  "대한물리의학회지": kspm
+  "대한소아치과학회지": jkapd
+  "대한작업치료학회지": kjot
+  "대한척추외과학회지": krspine
+  "동북아연구": inas
+  "동아법학": dongalaw
+  "무용예술학연구": krsds
+  "문물연구": munmul
+  "미래사회": ifsoiscu
+  "미학예술학연구": ksasa
+  "번역학연구": kats
+  "법이론실무연구": kltp
+  "보험금융연구": kiri
+  "복음과 상담": jocag
+  "부동산연구": krer
+  "불교학리뷰": crbs
+  "비교문화연구": ccs
+  "사물인터넷융복합논문지": kiots
+  "사상체질면역의학회지": JSCIM
+  "사학연구": hksh
+  "사회언어학": socioling
+  "산업진흥연구": ipir
+  "상징과 모래놀이치료": sandplay
+  "생명윤리": kba
+  "선진국방연구": jams
+  "소프트웨어포렌식 논문지": ksavs
+  "스칸디나비아 연구": jssk
+  "아시아여성연구": asianfem
+  "아태연구": japs
+  "음악학": musicology
+  "의료·복지 건축": ikiha
+  "인권연구": jhrs
+  "인문과학": inmun
+  "인문논총": [snu-ioh, ifhs]
+  "인문사회과학연구": ihss
+  "일본공간": japanspace
+  "일본연구": cajjso
+  "중국문화연구": cccs
+  "중국어문학": clsyn
+  "중국학논총": kucsi
+  "중앙사론": causaron
+  "지역발전연구": jrsd_ipaid
+  "춘원연구학보": chunwon
+  "커뮤니케이션디자인학연구": cdak
+  "탈경계인문학": eih
+  "토지공법연구": toji
+  "특수교육저널:이론과 실천": jsped
+  "학교와 수업 연구": JSST
+  "한국결정성장학회지": jkcgct
+  "한국과 국제사회": kips
+  "한국극예술연구": kdrama
+  "한국도서관·정보학회지": liss
+  "한국동물실험대체법학회지": ksaae
+  "한국문헌정보학회지": kslis
+  "한국비블리아학회지": kbiblia
+  "한국사회와 행정연구": kspa
+  "한국사회정책": kasp
+  "한국사회학": KJS
+  "한국시가문화연구": ksiga
+  "한국심리학회지: 발달": baldal
+  "한국심리학회지: 임상심리 연구와 실제": cpkjournal
+  "한국심리학회지:학교": schooljr
+  "한국어 의미학": semantics
+  "한국언어문학": koreall
+  "한국염색가공학회지": ksdf
+  "한국의료윤리학회지": medethics
+  "한국지도학회지": jkca
+  "한국지리학회지": JAKG
+  "한국지식정보기술학회 논문지": kkits
+  "한국청소년활동연구": kyara
+  "한국치위생학회지": jksdh
+  "한국컴퓨터정보학회논문지": jksci
+  "한방비만학회지": jkomor
+  "한방재활의학과학회지": jkmr
+  "한중언어문화연구": ksclc
+  "헬스커뮤니케이션연구": hcr
+  "현대미술사연구": kahoma
+  "현대영미드라마": medak
+  "현대영어교육": meeso
+  "환경영향평가": kseia
+  "효학연구": hyo

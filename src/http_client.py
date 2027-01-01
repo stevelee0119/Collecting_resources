@@ -26,7 +26,7 @@ import urllib.robotparser
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import unquote, urlparse
 
 import httpx
 
@@ -119,7 +119,44 @@ class RobotsCache:
         self.user_agent = user_agent
         self.timeout = timeout
         self._cache: dict[str, urllib.robotparser.RobotFileParser | None] = {}
+        self._rules: dict[str, list[tuple[str, bool]] | None] = {}
         self._lock = threading.Lock()
+
+    def permits(self, url: str) -> bool:
+        """`*`·`$` 까지 해석하는 엄격한 판정 (RFC 9309).
+
+        파이썬 표준 해석기를 쓰는 `allowed()` 는 `Disallow: /*.pdf$` 같은 규칙을 글자 그대로
+        비교해 지나칩니다. 또 robots.txt 를 읽지 못하면 허용으로 보지만, 여기서는 서버 오류나
+        접속 실패로 읽지 못하면 허용하지 않습니다(파일이 없다는 4xx 응답은 허용).
+        """
+        parsed = urlparse(url)
+        if not parsed.scheme.startswith("http"):
+            return False
+        origin = f"{parsed.scheme}://{parsed.netloc}"
+        with self._lock:
+            if origin not in self._rules:
+                self._rules[origin] = self._fetch_rules(origin)
+            rules = self._rules[origin]
+        if rules is None:
+            return False
+        return robots_rules_allow(rules, parsed.path or "/", parsed.query)
+
+    def _fetch_rules(self, origin: str) -> list[tuple[str, bool]] | None:
+        try:
+            resp = httpx.get(
+                f"{origin}/robots.txt",
+                timeout=self.timeout,
+                headers={"User-Agent": self.user_agent},
+                follow_redirects=True,
+            )
+        except httpx.HTTPError as exc:
+            logger.debug("robots.txt 조회 실패 (%s): %s", origin, exc)
+            return None
+        if resp.status_code >= 500 or resp.status_code == 429:
+            return None
+        if resp.status_code >= 400:
+            return []
+        return parse_robots_rules(resp.text, self.user_agent)
 
     def allowed(self, url: str) -> bool:
         parsed = urlparse(url)
@@ -151,6 +188,47 @@ class RobotsCache:
         except httpx.HTTPError as exc:
             logger.debug("robots.txt 조회 실패 (%s): %s", origin, exc)
             return None
+
+
+def parse_robots_rules(text: str, user_agent: str) -> list[tuple[str, bool]]:
+    """robots.txt 에서 이 수집기에 적용되는 규칙 (경로, 허용 여부) 목록을 뽑습니다.
+
+    수집기 이름을 지정한 묶음이 있으면 그것만, 없으면 `*` 묶음을 씁니다.
+    """
+    name = user_agent.split("/")[0].strip().casefold()
+    groups: dict[str, list[tuple[str, bool]]] = {}
+    agents: list[str] = []
+    in_rules = False
+    for raw in text.lstrip("\ufeff").splitlines():
+        field_name, separator, value = raw.split("#", 1)[0].partition(":")
+        field_name, value = field_name.strip().casefold(), value.strip()
+        if not separator:
+            continue
+        if field_name == "user-agent":
+            if in_rules:
+                agents, in_rules = [], False
+            agents.append(value.split("/")[0].strip().casefold())
+            groups.setdefault(agents[-1], [])
+        elif field_name in ("allow", "disallow"):
+            in_rules = True
+            if value:   # 빈 Disallow 는 제한이 없다는 뜻입니다.
+                for agent in agents:
+                    groups[agent].append((value, field_name == "allow"))
+    return groups.get(name, groups.get("*", []))
+
+
+def robots_rules_allow(rules: list[tuple[str, bool]], path: str, query: str = "") -> bool:
+    """가장 긴 규칙이 이깁니다. 길이가 같으면 허용이 이깁니다 (RFC 9309 §2.2.2)."""
+    target = unquote(f"{path}?{query}" if query else path)
+    best: tuple[int, bool] = (-1, True)
+    for pattern, allow in rules:
+        decoded = unquote(pattern)
+        anchored = decoded.endswith("$")
+        body = decoded[:-1] if anchored else decoded
+        regex = ".*".join(re.escape(part) for part in body.split("*")) + ("$" if anchored else "")
+        if re.match(regex, target):
+            best = max(best, (len(decoded), allow))
+    return best[1]
 
 
 # ---------------------------------------------------------------------------
@@ -468,6 +546,10 @@ class PoliteClient:
     def head(self, url: str, **kwargs: Any) -> httpx.Response:
         return self.request("HEAD", url, **kwargs)
 
+    def robots_permits(self, url: str) -> bool:
+        """`*`·`$` 규칙까지 따져 robots.txt 가 이 주소를 허용하는지 확인합니다."""
+        return not self.respect_robots or self.robots.permits(url)
+
     # -- helpers -----------------------------------------------------------
     def _is_registered_api(self, url: str) -> bool:
         """sources.yaml 에 공식 API 로 등록된 엔드포인트인지 확인합니다.
@@ -500,7 +582,8 @@ class PoliteClient:
         except Exception:  # noqa: BLE001 - URL 조립 실패 시 메모하지 않습니다.
             final_url = url
         relevant = tuple(sorted((k.lower(), v) for k, v in headers.items()))
-        return (method.upper(), final_url, relevant)
+        # 리디렉션을 따라가지 않은 응답(302)을 따라가는 요청에 돌려주면 안 됩니다.
+        return (method.upper(), final_url, relevant, kwargs.get("follow_redirects", True))
 
     def _sleep_backoff(self, attempt: int, retry_after: float | None = None) -> None:
         if retry_after is not None:

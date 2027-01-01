@@ -100,6 +100,12 @@ class SourceConnector(ABC):
     #: 파이프라인이 파일 링크 검증을 건너뜁니다.
     builds_document: bool = False
 
+    #: 링크만 저장해 둔 자료를 다시 찾았을 때 원문을 새로 시도하는 소스인 경우 True.
+    refills_documents: bool = False
+
+    #: 받은 파일 앞부분에 그 자료의 제목·DOI 가 있는지 확인하는 소스인 경우 True.
+    verifies_identity: bool = False
+
     def __init__(self, config: SourceConfig, ctx: ConnectorContext):
         self.config = config
         self.ctx = ctx

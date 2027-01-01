@@ -26,6 +26,9 @@ OPEN_LICENSE_MARKERS = (
     "apache-2.0",
 )
 
+#: 학회가 공식 누리집에 원문을 공개했지만 CC 등 이용허락 표시는 없는 논문 (KCI).
+KCI_OPEN_LABEL = "학회 공개 원문(라이선스 미표기)"
+
 #: 라이선스 이름은 없지만 색인이 "오픈액세스 사본"임을 확인해 준 경우 Connector 가 붙이는 표지.
 #: 권리 문구 안에 '오픈액세스'라는 낱말이 들어 있다는 것만으로는 공개로 보지 않도록
 #: (예: "오픈액세스 아님") 정확히 이 표지와 같을 때만 인정합니다.
@@ -34,6 +37,7 @@ CONFIRMED_OA_LABELS = frozenset({
     "오픈액세스(라이선스 미표기)",    # Unpaywall: best_oa_location, 라이선스 없음
     "DOAJ 등재 오픈액세스",          # DOAJ
     "CORE 오픈액세스",               # CORE
+    KCI_OPEN_LABEL,                  # KCI: 학술지 누리집이 로그인 없이 PDF 제공
 })
 
 #: 공공누리 유형 (제1유형만 상업적 이용까지 자유)

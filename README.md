@@ -59,13 +59,15 @@ Collecting_resources/
 │  ├─ config.yaml            # 운영 설정 (스케줄, 임계값, 저장 경로)
 │  ├─ sources.yaml           # Source Registry — 모든 출처와 접근정책
 │  ├─ topics.yaml            # 주제 분류 체계 (12개)
-│  └─ search_terms.yaml      # 검색어 사전 (한·영 대응, 버전관리)
+│  ├─ search_terms.yaml      # 검색어 사전 (한·영 대응, 버전관리)
+│  └─ kjc_journals.yaml      # 원문을 찾을 수 있는 KCI 학술지 누리집 목록
 ├─ src/
 │  ├─ connectors/            # Source Adapter (§21 표준 인터페이스)
 │  │  ├─ base.py             #   공통 인터페이스 + 접근정책 판정
 │  │  ├─ kci.py riss.py nkis.py prism.py scienceon.py law_openapi.py
 │  │  ├─ crossref.py openalex.py semantic_scholar.py core.py
 │  │  ├─ unpaywall.py doaj.py arxiv.py ssrn.py zenodo.py
+│  │  ├─ kci_fulltext.py     #   KCI 논문의 학회 공개 원문 찾기
 │  │  ├─ institution_feed.py #   기관 RSS/Atom
 │  │  ├─ generic_api.py      #   설정 주도형 Open API 어댑터
 │  │  └─ oai_pmh.py          #   OAI-PMH 하베스터

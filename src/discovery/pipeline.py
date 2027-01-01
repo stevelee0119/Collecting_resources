@@ -55,7 +55,7 @@ from ..models import (
 from ..normalizers.normalize import text_sha256
 from ..storage import Library, ManifestWriter, ResourceExporter
 from ..summarizer import Summarizer, build_summarizer
-from ..validators import FileValidator, LicenseValidator, LinkValidator
+from ..validators import FileValidator, LicenseValidator, LinkValidator, check_identity
 from .query_expander import QueryExpander
 from ..relevance import any_term_in_text, is_stale, max_publication_age_days
 
@@ -600,19 +600,24 @@ class Pipeline:
         connector: SourceConnector,
         report: RunReport,
     ) -> bool:
-        """이미 등록됐지만 본문 없이 링크만 있는 법령에 본문을 채웁니다."""
+        """이미 등록됐지만 링크만 있는 자료(법령·KCI 논문)에 본문을 채웁니다."""
         if (
-            not connector.builds_document
+            not (connector.builds_document or connector.refills_documents)
             or existing.source_id != connector.config.source_id
             or existing.access_mode != AccessMode.LINK_ONLY
             or existing.file_path
         ):
             return False
+        known_oa_url = existing.oa_url
         extracted = self._acquire_fulltext(existing, connector, report)
         if existing.access_mode != AccessMode.DOWNLOADED:
+            # 파일은 못 받았어도 무료로 열리는 페이지를 새로 알았으면 주소는 남깁니다.
+            if existing.oa_url != known_oa_url:
+                self.repo.save_resource(existing)
             return False
         existing.error_code = existing.error_message = ""
-        existing.topic_primary = incoming.topic_primary
+        if connector.builds_document:
+            existing.topic_primary = incoming.topic_primary
         self.classifier.apply(existing, extracted.text if extracted else "")
         self.scorer.score(existing)
         self._store_if_downloaded(existing)
@@ -768,6 +773,31 @@ class Pipeline:
 
         # 텍스트 추출 (§13)
         extracted = self.extractor.extract(result.staged_path)
+
+        # 받은 파일이 그 자료가 맞는지 확인
+        if connector.verifies_identity:
+            identity = check_identity(resource, extracted, candidate.known_titles)
+            if not identity.valid:
+                self.downloader.discard(result.staged_path)
+                logger.info("[%s] 다른 문서로 판단: %s", resource.source_id, identity.reason)
+                # 버린 파일의 해시가 남으면 나중에 온 진짜 원문을 중복으로 잘못 봅니다.
+                resource.file_sha256 = resource.download_url = ""
+                resource.file_size = 0
+                resource.access_mode = AccessMode.LINK_ONLY
+                resource.error_code = identity.error_code
+                resource.error_message = identity.reason
+                self.repo.log_error(
+                    run_id=report.run_id,
+                    source_id=resource.source_id,
+                    resource_id=resource.resource_id,
+                    error_code=identity.error_code,
+                    message=identity.reason,
+                    url=candidate.url,
+                )
+                return None
+            if identity.details.get("basis") == "unreadable" and not extracted.failed:
+                extracted.failed = True
+                extracted.reason = identity.reason
         if extracted.failed:
             resource.text_extract_failed = True
             if extracted.needs_ocr:
