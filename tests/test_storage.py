@@ -245,3 +245,27 @@ def test_exporter_creates_required_sheets(project: Path):
         assert sheet in wb.sheetnames
     # 월별 시트도 자동 생성
     assert any("목록" in name and "-" in name for name in wb.sheetnames)
+
+
+def test_exporter_survives_control_characters_from_pdf_text(project: Path):
+    """PDF 에서 뽑은 요약에 제어문자가 섞여도 Excel 누적 목록은 저장돼야 합니다."""
+    from openpyxl import load_workbook
+
+    excel = project / "data" / "metadata" / "list.xlsx"
+    exporter = ResourceExporter(project / "data" / "metadata" / "list.csv", excel)
+    exporter.export(
+        [make_resource(summary_ko="**한줄 핵심**: identi\x03cation")], today=date(2027, 1, 1)
+    )
+
+    values = [c.value for row in load_workbook(excel)["통합목록"].iter_rows() for c in row]
+    assert any("identi cation" in str(v) for v in values)
+
+
+def test_manifest_survives_control_characters(project: Path):
+    """일자별 수집 목록도 같은 이유로 저장이 멈추면 안 됩니다."""
+    writer = ManifestWriter(project / "data" / "manifests")
+    paths = writer.write(
+        [make_resource(title_original="군사\x0b법 연구\x03", title_ko="")],
+        collected_on=date(2027, 1, 1), run_id="r1",
+    )
+    assert paths.xlsx.exists()
