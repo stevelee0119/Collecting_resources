@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from ..models import Resource, ResourceStatus
+from .exporter import excel_safe
 
 logger = logging.getLogger(__name__)
 
@@ -164,7 +165,7 @@ class ManifestWriter:
         ws.title = f"{collected_on.strftime('%y%m%d')} 수집"
         ws.append(MANIFEST_COLUMNS)
         for row in merged:
-            ws.append([row.get(col, "") for col in MANIFEST_COLUMNS])
+            ws.append([excel_safe(row.get(col, "")) for col in MANIFEST_COLUMNS])
         _autosize(ws)
         wb.save(path)
 

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import csv
 import logging
+import re
 from collections import defaultdict
 from datetime import date
 from pathlib import Path
@@ -50,6 +51,10 @@ COLUMNS = [
     "파일해시",
     "오류코드",
 ]
+
+# Excel(openpyxl)이 저장하지 못하는 제어문자. PDF 에서 뽑은 글자에 섞여 들어오며, 하나만
+# 있어도 목록 전체가 저장되지 않습니다 (2027-01-01 수집에서 확인).
+_EXCEL_ILLEGAL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
 
 SHEET_ALL = "통합목록"
 SHEET_TODAY = "오늘수집"
@@ -160,7 +165,7 @@ class ResourceExporter:
                 cell.fill = header_fill
                 cell.alignment = Alignment(vertical="center")
             for row in sheet_rows:
-                ws.append([row.get(col, "") for col in COLUMNS])
+                ws.append([excel_safe(row.get(col, "")) for col in COLUMNS])
             ws.freeze_panes = "A2"
             _autosize(ws)
 
@@ -198,6 +203,11 @@ def _autosize(worksheet: Any, *, max_width: int = 50) -> None:
     for index, column in enumerate(worksheet.iter_cols(), start=1):
         longest = max((len(str(cell.value or "")) for cell in column[:200]), default=10)
         worksheet.column_dimensions[get_column_letter(index)].width = min(max_width, longest + 2)
+
+
+def excel_safe(value: Any) -> Any:
+    """Excel 이 저장하지 못하는 제어문자를 빈칸으로 바꿉니다."""
+    return _EXCEL_ILLEGAL_RE.sub(" ", value) if isinstance(value, str) else value
 
 
 def _flatten_summary(summary: str, limit: int = 900) -> str:
